@@ -296,6 +296,10 @@ final class OrderHandler {
 					$confirmed_dir_path = Handler::get_dir_path( $confirm_dir );
 					$edits_dir_path     = Handler::get_dir_path( 'edits' );
 
+					if ( ! is_string( $base_dir_path ) || ! is_string( $confirmed_dir_path ) ) {
+						continue;
+					}
+
 					foreach ( $values as $file_id => $file_data ) {
 						if ( ! isset( $file_data['org'] ) ) {
 							continue;
@@ -331,11 +335,11 @@ final class OrderHandler {
 						}
 
 						// renaming edited files
-						$source_file_edit      = $edits_dir_path . $file_name;
+						$source_file_edit      = is_string( $edits_dir_path ) ? $edits_dir_path . $file_name : null;
 						$destination_path_edit = '';
 
 						$file_edited = false;
-						if ( file_exists( $source_file_edit ) ) {
+						if ( is_string( $source_file_edit ) && file_exists( $source_file_edit ) ) {
 
 							$destination_path_edit = $edits_dir_path . $new_filename;
 							if ( ! rename( $source_file_edit, $destination_path_edit ) ) {
@@ -442,6 +446,10 @@ final class OrderHandler {
 		$product_id    = $item->get_product_id();
 		$base_dir      = Handler::get_dir_path();
 		$confirmed_dir = Handler::get_dir_path( 'confirmed/' . $order->get_id() );
+
+		if ( ! is_string( $base_dir ) || ! is_string( $confirmed_dir ) ) {
+			return;
+		}
 
 		foreach ( $fields as $values ) {
 			if ( ! is_array( $values ) ) {

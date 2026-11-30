@@ -1015,7 +1015,11 @@ final class Handler {
 
 		$file_name = wp_unslash( $row['org'] );
 
-		$file_path = self::get_dir_path() . $file_name;
+		$directory = self::get_dir_path();
+		if ( ! is_string( $directory ) ) {
+			return false;
+		}
+		$file_path = $directory . $file_name;
 
 		return self::is_usable_upload( $file_name, $verified )
 			&& self::field_allows_extension( $field_meta, (string) pathinfo( $file_name, PATHINFO_EXTENSION ) )
@@ -1302,7 +1306,11 @@ final class Handler {
 			return false;
 		}
 
-		$dest_cropped = self::get_dir_path( 'cropped' ) . $file_name;
+		$directory = self::get_dir_path( 'cropped' );
+		if ( ! is_string( $directory ) ) {
+			return false;
+		}
+		$dest_cropped = $directory . $file_name;
 
 		return false !== file_put_contents( $dest_cropped, $data );
 	}
