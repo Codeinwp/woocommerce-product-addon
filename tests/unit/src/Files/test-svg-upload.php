@@ -456,6 +456,35 @@ class Test_Svg_Upload extends WP_Ajax_UnitTestCase {
 		$this->assertCount( 0, glob( ppom_get_dir_path() . 'ppom-ajax-big.*' ) ?: array() );
 	}
 
+	public function test_upload_refuses_an_unavailable_upload_pool(): void {
+		$this->create_product_with_file_field( 'txt' );
+		$root = get_temp_dir() . 'ppom-paths-' . wp_generate_password( 12, false ) . '/';
+		wp_mkdir_p( $root . PPOM_UPLOAD_DIR_NAME );
+		// A file where thumbs/ belongs makes the pool setup fail.
+		file_put_contents( $root . PPOM_UPLOAD_DIR_NAME . '/thumbs', 'not a directory' );
+		$filter = static function ( array $uploads ) use ( $root ): array {
+			$uploads['basedir'] = $root;
+			return $uploads;
+		};
+		$cwd = (string) getcwd();
+		add_filter( 'upload_dir', $filter );
+		chdir( $root );
+
+		try {
+			$response = $this->send_chunk( 'ppom-ajax-pool.txt', 0, 0 );
+			$entries  = scandir( $root );
+		} finally {
+			chdir( $cwd );
+			remove_filter( 'upload_dir', $filter );
+			array_map( 'unlink', glob( $root . '{,' . PPOM_UPLOAD_DIR_NAME . '/}*', GLOB_BRACE ) ?: array() );
+			rmdir( $root . PPOM_UPLOAD_DIR_NAME );
+			rmdir( $root );
+		}
+
+		$this->assertSame( 'error', $response['status'] ?? null );
+		$this->assertSame( array( '.', '..', PPOM_UPLOAD_DIR_NAME ), $entries );
+	}
+
 	/**
 	 * A chunk that arrives while another request of the same upload holds its lock
 	 * waits, and then sees that the other request removed the partial file.

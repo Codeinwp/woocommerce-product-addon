@@ -4477,12 +4477,6 @@ parameters:
 			path: src/Files/Handler.php
 
 		-
-			message: '#^Method PPOM\\Files\\Handler\:\:files_removed_unused_images\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Files/Handler.php
-
-		-
 			message: '#^Method PPOM\\Files\\Handler\:\:files_setup_get_directory\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -4520,18 +4514,6 @@ parameters:
 
 		-
 			message: '#^Method PPOM\\Files\\Handler\:\:get_croppie_options\(\) has parameter \$settings with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Files/Handler.php
-
-		-
-			message: '#^Method PPOM\\Files\\Handler\:\:get_dir_path\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Files/Handler.php
-
-		-
-			message: '#^Method PPOM\\Files\\Handler\:\:get_dir_path\(\) has parameter \$sub_dir with no type specified\.$#'
 			identifier: missingType.parameter
 			count: 1
 			path: src/Files/Handler.php
@@ -4579,18 +4561,6 @@ parameters:
 			path: src/Files/Handler.php
 
 		-
-			message: '#^Parameter \#1 \$dir_handle of function closedir expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Files/Handler.php
-
-		-
-			message: '#^Parameter \#1 \$dir_handle of function readdir expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Files/Handler.php
-
-		-
 			message: '#^Parameter \#2 \$start of function substr expects int, int\<0, max\>\|false given\.$#'
 			identifier: argument.type
 			count: 1
@@ -4612,12 +4582,6 @@ parameters:
 			message: '#^Undefined variable\: \$viewport$#'
 			identifier: variable.undefined
 			count: 2
-			path: src/Files/Handler.php
-
-		-
-			message: '#^Variable \$dir_handle might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
 			path: src/Files/Handler.php
 
 		-
@@ -4858,24 +4822,6 @@ parameters:
 			message: '#^Method PPOM\\Hooks\\Callbacks\:\:render_shortcode\(\) should return string\|null but returns string\|false\.$#'
 			identifier: return.type
 			count: 2
-			path: src/Hooks/Callbacks.php
-
-		-
-			message: '#^Method PPOM\\Hooks\\Callbacks\:\:save_cropped_image\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Hooks/Callbacks.php
-
-		-
-			message: '#^Method PPOM\\Hooks\\Callbacks\:\:save_cropped_image\(\) has parameter \$posted_data with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Hooks/Callbacks.php
-
-		-
-			message: '#^Method PPOM\\Hooks\\Callbacks\:\:save_cropped_image\(\) has parameter \$ppom_fields with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
 			path: src/Hooks/Callbacks.php
 
 		-
