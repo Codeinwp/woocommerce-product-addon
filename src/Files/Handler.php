@@ -1401,30 +1401,37 @@ final class Handler {
 		return $the_viewport;
 	}
 
-	/*
-	* removing ununsed order files
-	*/
+	/**
+	 * Remove abandoned uploads older than seven days.
+	 *
+	 * @return void
+	 */
 	public static function files_removed_unused_images() {
 
 		$dir = self::get_dir_path();
 
-		if ( is_dir( $dir ) && apply_filters( 'ppom_remove_unused_images', true ) ) {
+		if ( ! is_string( $dir ) || ! is_dir( $dir ) || ! apply_filters( 'ppom_remove_unused_images', true ) ) {
+			return;
+		}
 
-			$dir_handle = opendir( $dir );
-			while ( $file = readdir( $dir_handle ) ) {
+		$dir_handle = opendir( $dir );
+		if ( false === $dir_handle ) {
+			return;
+		}
 
-				$file_path = $dir . $file;
-				if ( is_file( $file_path ) ) {
+		while ( $file = readdir( $dir_handle ) ) {
 
-					// Get Files Created Date
-					$file_created_date = date( 'Y-m-d H:i:s.', filemtime( $file_path ) );
-					$today             = date( 'Y-m-d H:i:s' );
+			$file_path = $dir . $file;
+			if ( is_file( $file_path ) ) {
 
-					$day_count = self::files_uploaded_days_count( $file_created_date, $today );
+				// Get Files Created Date
+				$file_created_date = date( 'Y-m-d H:i:s.', filemtime( $file_path ) );
+				$today             = date( 'Y-m-d H:i:s' );
 
-					if ( $day_count > 7 ) {
-						@unlink( $file_path );
-					}
+				$day_count = self::files_uploaded_days_count( $file_created_date, $today );
+
+				if ( $day_count > 7 ) {
+					@unlink( $file_path );
 				}
 			}
 		}

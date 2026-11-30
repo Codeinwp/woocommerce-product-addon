@@ -4477,12 +4477,6 @@ parameters:
 			path: src/Files/Handler.php
 
 		-
-			message: '#^Method PPOM\\Files\\Handler\:\:files_removed_unused_images\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Files/Handler.php
-
-		-
 			message: '#^Method PPOM\\Files\\Handler\:\:files_setup_get_directory\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -4579,18 +4573,6 @@ parameters:
 			path: src/Files/Handler.php
 
 		-
-			message: '#^Parameter \#1 \$dir_handle of function closedir expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Files/Handler.php
-
-		-
-			message: '#^Parameter \#1 \$dir_handle of function readdir expects resource, resource\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Files/Handler.php
-
-		-
 			message: '#^Parameter \#2 \$start of function substr expects int, int\<0, max\>\|false given\.$#'
 			identifier: argument.type
 			count: 1
@@ -4612,12 +4594,6 @@ parameters:
 			message: '#^Undefined variable\: \$viewport$#'
 			identifier: variable.undefined
 			count: 2
-			path: src/Files/Handler.php
-
-		-
-			message: '#^Variable \$dir_handle might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
 			path: src/Files/Handler.php
 
 		-
