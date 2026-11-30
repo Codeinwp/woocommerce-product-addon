@@ -2020,7 +2020,11 @@ final class Helpers {
 	// Return file size in kb
 	public static function get_filesize_in_kb( $file_name ) {
 
-		$base_dir  = Handler::get_dir_path();
+		$base_dir = Handler::get_dir_path();
+		if ( ! is_string( $base_dir ) ) {
+			return null;
+		}
+
 		$file_path = $base_dir . 'confirmed/' . $file_name;
 
 		if ( file_exists( $file_path ) ) {
@@ -2042,11 +2046,13 @@ final class Helpers {
 		$order_html = '<table>';
 		foreach ( $file_name_array as $file_name ) {
 
-			$file_edit_path = Handler::get_dir_path( 'edits' ) . Handler::file_get_name( $file_name, $item->get_product_id() );
+			$edits_dir      = Handler::get_dir_path( 'edits' );
+			$file_edit_path = is_string( $edits_dir ) ? $edits_dir . Handler::file_get_name( $file_name, $item->get_product_id() ) : '';
 			// Making file thumb download with new path
 			$ppom_file_url = Handler::get_file_download_url( $file_name, $item->get_order_id(), $item->get_product_id() );
 
-			$is_image_file       = Handler::is_file_image( Handler::get_dir_path( 'thumbs' ) . $file_name );
+			$thumbs_dir          = Handler::get_dir_path( 'thumbs' );
+			$is_image_file       = is_string( $thumbs_dir ) && Handler::is_file_image( $thumbs_dir . $file_name );
 			$ppom_file_thumb_url = $is_image_file ? Handler::get_dir_url( true ) . $file_name : PPOM_URL . '/images/file.png';
 			$order_html         .= '<tr><td class="ppom-files-display">';
 			$order_html         .= '<a target="_blank" href="' . esc_url( $ppom_file_url ) . '">';
@@ -2857,13 +2863,14 @@ final class Helpers {
 
 		$confirm_dir = 'confirmed/' . $order_id;
 		$file_name   = Handler::file_get_name( $file_name, $product_id );
+		$dir_path    = Handler::get_dir_path( $confirm_dir );
 
 		$file = '';
 		if ( $thumb ) {
 			$file_url = Handler::get_dir_url() . $confirm_dir . '/' . $file_name;
-			$file     = Handler::is_file_image( Handler::get_dir_path( $confirm_dir ) . $file_name ) ? $file_url : PPOM_URL . '/images/file.png';
-		} else {
-			$file = Handler::get_dir_path( $confirm_dir ) . $file_name;
+			$file     = is_string( $dir_path ) && Handler::is_file_image( $dir_path . $file_name ) ? $file_url : PPOM_URL . '/images/file.png';
+		} elseif ( is_string( $dir_path ) ) {
+			$file = $dir_path . $file_name;
 		}
 
 		return $file;
