@@ -873,7 +873,7 @@ final class Engine {
 					break;
 
 				case 'fixedprice':
-					$fp_found   = self::price_fixedprice_chunk( $product, $options, $product_quantity );
+					$fp_found   = self::price_fixedprice_chunk( $product, $options, $product_quantity, (array) ( $item['ppom'] ?? array() ) );
 					$unit_price = PPOM_FPP()->get_unit_price( $fp_found, $field_meta );
 					if ( $unit_price ) {
 						$field_prices[] = self::generate_field_price( $unit_price, $field_meta, $charge, $fp_found, 1 );
@@ -1516,8 +1516,16 @@ final class Engine {
 	}
 
 
-	// If Bulkquantity add-on is used, get it's chunk
-	public static function price_fixedprice_chunk( $product, $fixedprice_options, $product_quantity ) {
+	/**
+	 * Resolves a fixed-price package using cart visibility when supplied.
+	 *
+	 * @param \WC_Product|false|null      $product            Product being priced.
+	 * @param array<array<string, mixed>> $fixedprice_options  Saved package options.
+	 * @param float|int|string           $product_quantity   Package quantity.
+	 * @param array<string, mixed>|null  $ppom               Cart visibility, or null for request context.
+	 * @return array<string, mixed>
+	 */
+	public static function price_fixedprice_chunk( $product, $fixedprice_options, $product_quantity, ?array $ppom = null ) {
 
 		$fixedprice_found = array();
 
@@ -1526,7 +1534,10 @@ final class Engine {
 			foreach ( $fixedprice_options as $fp ) {
 
 				$fp_dataname = isset( $fp['data_name'] ) ? $fp['data_name'] : '';
-				if ( Helpers::is_field_hidden_by_condition( $fp_dataname ) ) {
+				$is_hidden = null === $ppom
+					? Helpers::is_field_hidden_by_condition( $fp_dataname )
+					: Helpers::is_field_hidden_in_payload( (string) $fp_dataname, $ppom );
+				if ( $is_hidden ) {
 					continue;
 				}
 

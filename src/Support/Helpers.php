@@ -1956,8 +1956,11 @@ final class Helpers {
 
 		$max_quantity = null;
 		if ( isset( $cart_item['ppom']['ppom_pricematrix'] ) ) {
-			$matrix       = json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
+			$matrix       = (array) json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
 			$last_range   = end( $matrix );
+			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && self::is_field_hidden_in_payload( (string) $last_range->data_name, $cart_item['ppom'] ) ) {
+				return null;
+			}
 			$qty_ranges   = explode( '-', $last_range->raw );
 			$max_quantity = $qty_ranges[1];
 		}

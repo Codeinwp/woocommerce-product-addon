@@ -14,6 +14,75 @@ use PPOM\Pricing\ModernLineItemPricing;
 class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 
 	/**
+	 * @return array<string, array{bool}>
+	 */
+	public function matrix_visibility_cases(): array {
+		return array( 'hidden' => array( true ), 'visible' => array( false ) );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the fixed-price field is hidden.
+	 * @return void
+	 */
+	public function test_fixed_price_package_selection_uses_its_own_visibility( bool $hidden ): void {
+		$product = $this->create_simple_product();
+		$field = array( 'type' => 'fixedprice', 'data_name' => 'package', 'title' => 'Package' );
+		$options = \PPOM\Support\Helpers::convert_options_to_key_val( array( array( 'option' => '3', 'price' => '12' ) ), $field, $product );
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'package';
+		$found = Engine::price_fixedprice_chunk( $product, $options, 3, array( 'conditionally_hidden' => $hidden ? 'package' : '' ) );
+		$this->assertSame( $hidden ? array() : reset( $options ), $found );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the matrix is hidden.
+	 * @return void
+	 */
+	public function test_matrix_visibility_controls_cart_quantity_limit( bool $hidden ): void {
+		$product = $this->create_simple_product();
+		$field   = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) );
+		$this->insert_ppom_meta( array( $field ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$ranges = \PPOM\Support\Helpers::convert_options_to_key_val( $field['options'], $field, $product );
+		$payload = array(
+			'fields'               => array( 'matrix' => '1-10' ),
+			'conditionally_hidden' => $hidden ? 'matrix' : '',
+			'ppom_pricematrix'     => wp_json_encode( \PPOM\Support\Helpers::convert_ranges_for_client( $ranges ) ),
+		);
+		$key = $this->add_product_to_real_cart( $product->get_id(), $payload );
+		$this->assertNotFalse( $key );
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'matrix';
+		$this->assertSame( $hidden, \PPOM\WooCommerce\Cart\CartHandler::cart_update_validate( true, $key, WC()->cart->get_cart_item( $key ), 15 ) );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the matrix is hidden.
+	 * @return void
+	 */
+	public function test_legacy_matrix_rows_respect_cart_visibility( bool $hidden ): void {
+		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$meta_id = $this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart(
+			$product->get_id(),
+			array(
+				'fields'               => array( 'id' => $meta_id, 'matrix' => '1-10' ),
+				'conditionally_hidden' => $hidden ? 'matrix' : '',
+				'ppom_option_price'    => wp_json_encode( array( array( 'apply' => 'matrix', 'data_name' => 'matrix', 'price' => '20' ) ) ),
+			)
+		);
+		$this->assertNotFalse( $key, wp_json_encode( wc_get_notices() ) );
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'matrix';
+		$item = WC()->cart->get_cart_item( $key );
+		$item['data'] = wc_get_product( $product->get_id() );
+		$item = \PPOM\WooCommerce\Cart\CartHandler::update_cart_fees( $item, $item );
+		$this->assertSame( $hidden ? 10.0 : 20.0, (float) $item['data']->get_price() );
+	}
+
+	/**
 	 * @return array<string, array{bool, bool}>
 	 */
 	public function product_visibility_cases(): array {
