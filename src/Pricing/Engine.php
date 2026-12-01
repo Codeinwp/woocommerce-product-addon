@@ -323,6 +323,10 @@ final class Engine {
 				continue;
 			}
 
+			if ( Helpers::is_field_hidden_in_payload( (string) $data_name, (array) ( $item['ppom'] ?? array() ) ) ) {
+				continue;
+			}
+
 			if ( empty( $value ) ) {
 				continue;
 			}
@@ -855,12 +859,6 @@ final class Engine {
 
 
 				case 'bulkquantity':
-					// THIS SHOULD BE CHECK ON TOP AFTER FOREACH LOOP
-					$conditionally_hidden = isset( $item['ppom']['conditionally_hidden'] ) ? $item['ppom']['conditionally_hidden'] : array();
-					if ( Helpers::is_field_hidden_by_condition( $data_name, $conditionally_hidden ) ) {
-						continue 2;
-					}
-
 					$product_quantity = $value['qty'];
 					$bq_value         = $value['option'];
 					// $option              = null;

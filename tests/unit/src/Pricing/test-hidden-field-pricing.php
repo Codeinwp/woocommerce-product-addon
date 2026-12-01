@@ -1,0 +1,201 @@
+<?php
+/**
+ * Conditional visibility in modern cart pricing.
+ *
+ * @package ppom-pro
+ */
+
+require_once dirname( __DIR__, 2 ) . '/class-ppom-test-case.php';
+
+use PPOM\Pricing\Engine;
+use PPOM\Pricing\ModernCartFeeApplicator;
+use PPOM\Pricing\ModernLineItemPricing;
+
+class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
+
+	/**
+	 * @return array<string, array{bool, bool}>
+	 */
+	public function product_visibility_cases(): array {
+		return array(
+			'simple hidden'    => array( false, true ),
+			'simple visible'   => array( false, false ),
+			'variable hidden'  => array( true, true ),
+			'variable visible' => array( true, false ),
+		);
+	}
+
+	/**
+	 * @dataProvider product_visibility_cases
+	 * @param bool $variable Use a variable product.
+	 * @param bool $hidden   Hide the paid selection.
+	 * @return void
+	 */
+	public function test_retained_select_respects_cart_visibility_through_checkout( bool $variable, bool $hidden ): void {
+		$variation_id = 0;
+		if ( $variable ) {
+			$products     = $this->create_variable_product_with_variation( array(), array( 'regular_price' => '10', 'virtual' => true ) );
+			$product      = $products['product'];
+			$variation_id = $products['variation']->get_id();
+		} else {
+			$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		}
+
+		$this->insert_ppom_meta(
+			array(
+				$this->build_select_field( 'isp_pack', 'Interference suppression pack?', array( array( 'option' => 'No' ), array( 'option' => 'Yes' ) ) ),
+				$this->build_select_field(
+					'no_of_motors',
+					'No. of motors?',
+					array( array( 'option' => 'Two', 'price' => '5' ) ),
+					array(
+						'default_value' => 'Two',
+						'logic'         => 'on',
+						'conditions'    => array(
+							'visibility' => 'Show',
+							'bound'      => 'All',
+							'rules'      => array( array( 'elements' => 'isp_pack', 'operators' => 'is', 'element_values' => 'Yes' ) ),
+						),
+					)
+				),
+			),
+			$product->get_id()
+		);
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart(
+			$product->get_id(),
+			array(
+				'fields'               => array( 'isp_pack' => $hidden ? 'No' : 'Yes', 'no_of_motors' => 'Two' ),
+				'conditionally_hidden' => $hidden ? 'no_of_motors' : '',
+			),
+			1,
+			$variation_id
+		);
+		$this->assertNotFalse( $key );
+		$expected = $hidden ? 10.0 : 15.0;
+
+		// An unrelated product submission must not change this cart item's visibility.
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'no_of_motors';
+		WC()->cart->calculate_totals();
+		$this->assertSame( $expected, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+		$reloaded = $this->reload_real_cart_from_session();
+		$this->assertSame( $expected, (float) $reloaded[ $key ]['data']->get_price() );
+
+		$item         = $reloaded[ $key ];
+		$item['data'] = wc_get_product( $variation_id ?: $product->get_id() );
+		ModernLineItemPricing::apply_to_cart_item( $item, $item );
+		$this->assertSame( $expected, (float) $item['data']->get_price() );
+
+		WC()->cart->calculate_totals();
+		WC()->cart->calculate_totals();
+		$this->assertSame( $expected, (float) WC()->cart->get_total( 'edit' ) );
+		$order = $this->create_order_from_real_cart();
+		$this->assertSame( $expected, (float) $order->get_total() );
+		$order_item = $this->get_first_order_item( $order );
+		if ( $hidden ) {
+			$this->assertSame( '', $order_item->get_meta( 'no_of_motors', true ) );
+		} else {
+			$this->assertStringContainsString( 'Two', $order_item->get_meta( 'no_of_motors', true ) );
+		}
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_hidden_one_time_selection_is_excluded_by_both_fee_paths(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta(
+			array( $this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ), array( 'onetime' => 'on' ) ) ),
+			$product->get_id()
+		);
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'extra' => 'Paid' ), 'conditionally_hidden' => 'extra' ) );
+		$this->assertNotFalse( $key );
+		$_POST['ppom']['conditionally_hidden'] = '';
+
+		foreach ( array( Engine::class, ModernCartFeeApplicator::class ) as $pricing ) {
+			WC()->cart->fees_api()->remove_all_fees();
+			if ( Engine::class === $pricing ) {
+				Engine::price_cart_fee( WC()->cart );
+			} else {
+				ModernCartFeeApplicator::apply_to_cart( WC()->cart );
+			}
+			$this->assertSame( array(), WC()->cart->get_fees() );
+		}
+	}
+
+	/**
+	 * @return array<string, array{string, string|array<array-key, string>}>
+	 */
+	public function hidden_field_cases(): array {
+		return array(
+			'radio'      => array( 'radio', 'Paid' ),
+			'checkbox'   => array( 'checkbox', array( 'Paid' ) ),
+			'text'       => array( 'text', 'Retained text' ),
+			'measure'    => array( 'measure', '3' ),
+			'quantities' => array( 'quantities', array( 'Paid' => '3' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider hidden_field_cases
+	 * @param string                         $type  Field type.
+	 * @param string|array<array-key, string> $value Retained field value.
+	 * @return void
+	 */
+	public function test_hidden_fields_generate_no_rows_or_quantity_changes( string $type, $value ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$this->insert_ppom_meta(
+			array( $this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ), array( 'type' => $type, 'price' => '5', 'price-multiplier' => '2' ) ) ),
+			$product->get_id()
+		);
+		$quantity = 1;
+		$rows     = Engine::get_field_prices(
+			array( 'extra' => $value ),
+			$product->get_id(),
+			$quantity,
+			0,
+			array( 'ppom' => array( 'conditionally_hidden' => 'other,extra,extra' ) )
+		);
+		$this->assertSame( array(), $rows );
+		$this->assertSame( 1, $quantity );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_bulk_quantity_uses_its_own_payload_without_mutating_quantity_when_hidden(): void {
+		$product = $this->create_simple_product();
+		$this->insert_ppom_meta(
+			array(
+				array(
+					'type'      => 'bulkquantity',
+					'title'     => 'Bulk',
+					'data_name' => 'bulk',
+					'options'   => wp_json_encode( array( array( 'Quantity Range' => '1-10', 'Base Price' => '5', 'ID' => '7' ) ) ),
+				),
+			),
+			$product->get_id()
+		);
+		$quantity = 1;
+		$_POST['ppom']['conditionally_hidden'] = '';
+		$rows = Engine::get_field_prices( array( 'bulk' => array( 'qty' => '3', 'option' => 'Base Price' ) ), $product->get_id(), $quantity, 0, array( 'ppom' => array( 'conditionally_hidden' => 'bulk' ) ) );
+		$this->assertSame( array(), $rows );
+		$this->assertSame( 1, $quantity );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_missing_visibility_payload_keeps_visible_selection_priced(): void {
+		$product = $this->create_simple_product();
+		$this->insert_ppom_meta( array( $this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ) ) ), $product->get_id() );
+		$_POST['ppom']['conditionally_hidden'] = 'extra';
+		foreach ( array( null, array(), array( 'ppom' => array() ), array( 'ppom' => array( 'conditionally_hidden' => null ) ) ) as $item ) {
+			$quantity = 1;
+			$rows     = Engine::get_field_prices( array( 'extra' => 'Paid' ), $product->get_id(), $quantity, 0, $item );
+			$this->assertCount( 1, $rows );
+			$this->assertSame( 5.0, Engine::price_get_addon_total( $rows ) );
+		}
+	}
+}
