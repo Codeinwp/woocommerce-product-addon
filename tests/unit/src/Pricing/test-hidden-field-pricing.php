@@ -165,12 +165,23 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$this->assertSame( 16.0, (float) $item['data']->get_price() );
 	}
 
+	/** @return array<string, array{bool, bool}> */
+	public function order_payload_cases(): array {
+		return array(
+			'hidden unslashed' => array( true, false ),
+			'visible unslashed' => array( false, false ),
+			'hidden slashed' => array( true, true ),
+			'visible slashed' => array( false, true ),
+		);
+	}
+
 	/**
-	 * @dataProvider matrix_visibility_cases
+	 * @dataProvider order_payload_cases
 	 * @param bool $hidden Whether the matrix and measurement are hidden.
+	 * @param bool $slashed Whether WordPress has slashed the request.
 	 * @return void
 	 */
-	public function test_order_payload_excludes_hidden_auxiliary_field_data( bool $hidden ): void {
+	public function test_order_payload_excludes_hidden_auxiliary_field_data( bool $hidden, bool $slashed ): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$matrix = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) );
 		$this->insert_ppom_meta( array( $matrix, array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ) ), $product->get_id() );
@@ -178,7 +189,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$ranges = \PPOM\Support\Helpers::convert_ranges_for_client( \PPOM\Support\Helpers::convert_options_to_key_val( $matrix['options'], $matrix, $product ) );
 		$row = array( 'apply' => 'matrix', 'data_name' => 'matrix', 'price' => '20' );
 		$payload = array( 'fields' => array( 'matrix' => '1-10', 'length' => '3' ), 'conditionally_hidden' => $hidden ? 'matrix,length' : '', 'ppom_pricematrix' => wp_json_encode( $ranges ), 'ppom_option_price' => wp_json_encode( array( $row ) ), 'unit' => array( 'length' => 'cm' ) );
-		$key = $this->add_product_to_real_cart( $product->get_id(), $payload );
+		$key = $this->add_product_to_real_cart( $product->get_id(), $slashed ? wp_slash( $payload ) : $payload );
 		$this->assertNotFalse( $key );
 		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'matrix,length';
 		$order = $this->create_order_from_real_cart();
@@ -192,8 +203,17 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		}
 	}
 
-	/** @return void */
-	public function test_order_payload_preserves_visible_rows_and_units_when_filtering_hidden_data(): void {
+	/** @return array<string, array{bool}> */
+	public function request_slashing_cases(): array {
+		return array( 'unslashed' => array( false ), 'slashed' => array( true ) );
+	}
+
+	/**
+	 * @dataProvider request_slashing_cases
+	 * @param bool $slashed Whether WordPress has slashed the request.
+	 * @return void
+	 */
+	public function test_order_payload_preserves_visible_rows_and_units_when_filtering_hidden_data( bool $slashed ): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$this->insert_ppom_meta(
 			array(
@@ -205,8 +225,9 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 			$product->get_id()
 		);
 		$this->initialize_woocommerce_checkout_context();
-		$visible_row = array( 'apply' => 'variable', 'data_name' => 'keep', 'price' => '7' );
-		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'extra' => 'Paid', 'keep' => 'Paid', 'length' => '3', 'width' => '4' ), 'conditionally_hidden' => 'extra,length', 'unit' => array( 'length' => 'cm', 'width' => 'm' ), 'ppom_option_price' => wp_json_encode( array( array( 'apply' => 'variable', 'data_name' => 'extra', 'price' => '5' ), $visible_row ) ) ) );
+		$visible_row = array( 'apply' => 'variable', 'data_name' => 'keep', 'price' => '7', 'label' => 'Size "Large" \\ Back' );
+		$payload = array( 'fields' => array( 'extra' => 'Paid', 'keep' => 'Paid', 'length' => '3', 'width' => '4' ), 'conditionally_hidden' => 'extra,length', 'unit' => array( 'length' => 'cm', 'width' => 'm' ), 'ppom_option_price' => wp_json_encode( array( array( 'apply' => 'variable', 'data_name' => 'extra', 'price' => '5' ), $visible_row ) ) );
+		$key = $this->add_product_to_real_cart( $product->get_id(), $slashed ? wp_slash( $payload ) : $payload );
 		$this->assertNotFalse( $key );
 		$_POST = array();
 		$saved = $this->get_first_order_item( $this->create_order_from_real_cart() )->get_meta( '_ppom_fields', true );

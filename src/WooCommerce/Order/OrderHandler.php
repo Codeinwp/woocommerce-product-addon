@@ -110,6 +110,9 @@ final class OrderHandler {
 		};
 		foreach ( array( 'ppom_pricematrix', 'ppom_option_price' ) as $key ) {
 			$rows = isset( $ppom[ $key ] ) && is_string( $ppom[ $key ] ) ? json_decode( $ppom[ $key ], true ) : null;
+			if ( ! is_array( $rows ) && isset( $ppom[ $key ] ) && is_string( $ppom[ $key ] ) ) {
+				$rows = json_decode( wp_unslash( $ppom[ $key ] ), true );
+			}
 			if ( ! is_array( $rows ) ) {
 				continue;
 			}
@@ -120,7 +123,9 @@ final class OrderHandler {
 			if ( empty( $visible ) ) {
 				unset( $ppom[ $key ] );
 			} else {
-				$ppom[ $key ] = wp_json_encode( 'ppom_option_price' === $key ? array_values( $visible ) : $visible );
+				// The nested JSON crosses WordPress's metadata unslashing boundary.
+				$encoded      = wp_json_encode( 'ppom_option_price' === $key ? array_values( $visible ) : $visible );
+				$ppom[ $key ] = is_string( $encoded ) ? wp_slash( $encoded ) : $encoded;
 			}
 		}
 		if ( isset( $ppom['price_matrix_found'] ) && ! $is_visible( $ppom['price_matrix_found'] ) ) {
