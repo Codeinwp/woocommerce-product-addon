@@ -436,7 +436,7 @@ final class Engine {
 
 					break;
 				default:
-					$options = isset( $field_meta['options'] ) ? Helpers::convert_options_to_key_val( $field_meta['options'], $field_meta, $product ) : array();
+					$options = isset( $field_meta['options'] ) ? Helpers::convert_options_to_key_val( $field_meta['options'], $field_meta, $product, (array) ( $item['ppom'] ?? array() ) ) : array();
 					break;
 			}
 

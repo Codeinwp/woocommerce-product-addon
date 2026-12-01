@@ -22,6 +22,20 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 
 	/**
 	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the matrix is hidden.
+	 * @return void
+	 */
+	public function test_matrix_range_selection_uses_its_own_visibility( bool $hidden ): void {
+		$product = $this->create_simple_product();
+		$field = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) );
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'matrix';
+		$found = Engine::price_matrix_chunk( $product, array( $field ), 3, array( 'conditionally_hidden' => $hidden ? 'matrix' : '' ) );
+		$ranges = \PPOM\Support\Helpers::convert_options_to_key_val( $field['options'], $field, $product );
+		$this->assertSame( $hidden ? '' : reset( $ranges ), $found );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
 	 * @param bool $hidden Whether the fixed-price field is hidden.
 	 * @return void
 	 */
@@ -80,6 +94,43 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$item['data'] = wc_get_product( $product->get_id() );
 		$item = \PPOM\WooCommerce\Cart\CartHandler::update_cart_fees( $item, $item );
 		$this->assertSame( $hidden ? 10.0 : 20.0, (float) $item['data']->get_price() );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the matrix is hidden.
+	 * @return void
+	 */
+	public function test_hidden_matrix_preserves_visible_quantity_prices( bool $hidden ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta(
+			array(
+				$this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ),
+				$this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ) ), array( 'unlink_order_qty' => 'on' ) ),
+			),
+			$product->get_id()
+		);
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'matrix' => '1-10', 'sizes' => array( 'Small' => '3' ) ), 'conditionally_hidden' => $hidden ? 'matrix' : '' ) );
+		$this->assertNotFalse( $key );
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'matrix';
+		$this->reload_real_cart_from_session();
+		WC()->cart->calculate_totals();
+		$this->assertSame( $hidden ? 16.0 : 20.0, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the linked quantities field is hidden.
+	 * @return void
+	 */
+	public function test_hidden_linked_quantities_preserve_requested_cart_quantity( bool $hidden ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta( array( $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ) ) ) ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'sizes' => array( 'Small' => '3' ) ), 'conditionally_hidden' => $hidden ? 'sizes' : '' ), 3 );
+		$this->assertNotFalse( $key );
+		$this->assertSame( $hidden ? 3 : 1, WC()->cart->get_cart_item( $key )['quantity'] );
 	}
 
 	/**
