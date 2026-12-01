@@ -1,6 +1,6 @@
 <?php
 /**
- * Conditional visibility in modern cart pricing.
+ * Conditional visibility in cart pricing and order metadata.
  *
  * @package ppom-pro
  */
@@ -131,6 +131,89 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'sizes' => array( 'Small' => '3' ) ), 'conditionally_hidden' => $hidden ? 'sizes' : '' ), 3 );
 		$this->assertNotFalse( $key );
 		$this->assertSame( $hidden ? 3 : 1, WC()->cart->get_cart_item( $key )['quantity'] );
+	}
+
+	/** @return array<string, array{string, string}> */
+	public function legacy_quantity_price_cases(): array {
+		return array(
+			'quantities option' => array( 'quantities', '2' ),
+			'quantities default' => array( 'quantities', '' ),
+			'variation matrix default' => array( 'vqmatrix', '' ),
+			'quantity pack default' => array( 'qtypack', '' ),
+		);
+	}
+
+	/**
+	 * @dataProvider legacy_quantity_price_cases
+	 * @param string $type Field type.
+	 * @param string $price Saved option price.
+	 * @return void
+	 */
+	public function test_legacy_hidden_matrix_preserves_quantity_prices( string $type, string $price ): void {
+		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$field = $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'option_id' => 'small', 'price' => $price ) ), array( 'type' => $type, 'default_price' => '2', 'unlink_order_qty' => 'on', 'row_options' => array( array( 'option' => 'Red', 'option_id' => 'red' ) ) ) );
+		$meta_id = $this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ), $field ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$label = 'vqmatrix' === $type ? 'Small-Red' : 'Small';
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'id' => $meta_id, 'matrix' => '1-10', 'sizes' => array( $label => '3' ) ), 'conditionally_hidden' => 'matrix' ) );
+		$this->assertNotFalse( $key, wp_json_encode( wc_get_notices() ) );
+		$_POST['ppom']['conditionally_hidden'] = '';
+		$item = WC()->cart->get_cart_item( $key );
+		$item['data'] = wc_get_product( $product->get_id() );
+		$item = \PPOM\WooCommerce\Cart\CartHandler::update_cart_fees( $item, $item );
+		$this->assertSame( 16.0, (float) $item['data']->get_price() );
+	}
+
+	/**
+	 * @dataProvider matrix_visibility_cases
+	 * @param bool $hidden Whether the matrix and measurement are hidden.
+	 * @return void
+	 */
+	public function test_order_payload_excludes_hidden_auxiliary_field_data( bool $hidden ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$matrix = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) );
+		$this->insert_ppom_meta( array( $matrix, array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ) ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$ranges = \PPOM\Support\Helpers::convert_ranges_for_client( \PPOM\Support\Helpers::convert_options_to_key_val( $matrix['options'], $matrix, $product ) );
+		$row = array( 'apply' => 'matrix', 'data_name' => 'matrix', 'price' => '20' );
+		$payload = array( 'fields' => array( 'matrix' => '1-10', 'length' => '3' ), 'conditionally_hidden' => $hidden ? 'matrix,length' : '', 'ppom_pricematrix' => wp_json_encode( $ranges ), 'ppom_option_price' => wp_json_encode( array( $row ) ), 'unit' => array( 'length' => 'cm' ) );
+		$key = $this->add_product_to_real_cart( $product->get_id(), $payload );
+		$this->assertNotFalse( $key );
+		$_POST['ppom']['conditionally_hidden'] = $hidden ? '' : 'matrix,length';
+		$order = $this->create_order_from_real_cart();
+		$saved = $this->get_first_order_item( $order )->get_meta( '_ppom_fields', true );
+		foreach ( array( 'ppom_pricematrix', 'ppom_option_price', 'unit' ) as $key ) {
+			if ( $hidden ) {
+				$this->assertArrayNotHasKey( $key, $saved );
+			} else {
+				$this->assertSame( 'unit' === $key ? $payload[ $key ] : json_decode( $payload[ $key ], true ), 'unit' === $key ? $saved[ $key ] : json_decode( $saved[ $key ], true ) );
+			}
+		}
+	}
+
+	/** @return void */
+	public function test_order_payload_preserves_visible_rows_and_units_when_filtering_hidden_data(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta(
+			array(
+				$this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ) ),
+				$this->build_select_field( 'keep', 'Keep', array( array( 'option' => 'Paid', 'price' => '7' ) ) ),
+				array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ),
+				array( 'type' => 'measure', 'title' => 'Width', 'data_name' => 'width' ),
+			),
+			$product->get_id()
+		);
+		$this->initialize_woocommerce_checkout_context();
+		$visible_row = array( 'apply' => 'variable', 'data_name' => 'keep', 'price' => '7' );
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'extra' => 'Paid', 'keep' => 'Paid', 'length' => '3', 'width' => '4' ), 'conditionally_hidden' => 'extra,length', 'unit' => array( 'length' => 'cm', 'width' => 'm' ), 'ppom_option_price' => wp_json_encode( array( array( 'apply' => 'variable', 'data_name' => 'extra', 'price' => '5' ), $visible_row ) ) ) );
+		$this->assertNotFalse( $key );
+		$_POST = array();
+		$saved = $this->get_first_order_item( $this->create_order_from_real_cart() )->get_meta( '_ppom_fields', true );
+		$this->assertArrayNotHasKey( 'extra', $saved['fields'] );
+		$this->assertSame( 'Paid', $saved['fields']['keep'] );
+		$this->assertSame( array( 'width' => 'm' ), $saved['unit'] );
+		$this->assertSame( array( $visible_row ), json_decode( $saved['ppom_option_price'], true ) );
 	}
 
 	/**
