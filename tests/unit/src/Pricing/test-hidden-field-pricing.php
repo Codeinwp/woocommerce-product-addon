@@ -94,8 +94,10 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$order_item = $this->get_first_order_item( $order );
 		if ( $hidden ) {
 			$this->assertSame( '', $order_item->get_meta( 'no_of_motors', true ) );
+			$this->assertArrayNotHasKey( 'no_of_motors', $order_item->get_meta( '_ppom_fields', true )['fields'] );
 		} else {
 			$this->assertStringContainsString( 'Two', $order_item->get_meta( 'no_of_motors', true ) );
+			$this->assertSame( 'Two', $order_item->get_meta( '_ppom_fields', true )['fields']['no_of_motors'] );
 		}
 	}
 
@@ -197,5 +199,72 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 			$this->assertCount( 1, $rows );
 			$this->assertSame( 5.0, Engine::price_get_addon_total( $rows ) );
 		}
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_hidden_matrix_cannot_replace_base_during_another_submission(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'matrix' => '1-10' ), 'conditionally_hidden' => 'matrix' ) );
+		$this->assertNotFalse( $key );
+		$_POST['ppom']['conditionally_hidden'] = '';
+		$this->reload_real_cart_from_session();
+		WC()->cart->calculate_totals();
+		$this->assertSame( 10.0, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+		$item = WC()->cart->get_cart_item( $key );
+		$enriched = \PPOM\Pricing\PriceMatrixCartItemEnricher::enrich_from_session( $item, $item );
+		$this->assertSame( array(), $enriched['ppom']['price_matrix_found'] );
+		$item['ppom']['conditionally_hidden'] = '';
+		$_POST['ppom']['conditionally_hidden'] = 'matrix';
+		$item['data'] = wc_get_product( $product->get_id() );
+		ModernLineItemPricing::apply_to_cart_item( $item, $item );
+		$this->assertSame( 20.0, (float) $item['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_hidden_discount_matrix_adds_no_fee_on_reload(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '1' ) ), array( 'discount' => 'on', 'discount_type' => 'base' ) ) ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'matrix' => '1-10' ), 'conditionally_hidden' => 'matrix' ) );
+		$this->assertNotFalse( $key );
+		$_POST = array();
+		$this->reload_real_cart_from_session();
+		foreach ( array( 'price_cart_fee', 'apply_to_cart' ) as $method ) {
+			WC()->cart->fees_api()->remove_all_fees();
+			$pricing = 'price_cart_fee' === $method ? Engine::class : ModernCartFeeApplicator::class;
+			$pricing::$method( WC()->cart );
+			$this->assertSame( array(), WC()->cart->get_fees() );
+		}
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_hidden_quantities_keep_cart_checkout_and_order_quantity(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta( array( $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ), array( 'option' => 'Large', 'price' => '3' ) ) ) ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'sizes' => array( 'Small' => '3', 'Large' => '2' ) ), 'conditionally_hidden' => 'sizes' ) );
+		$this->assertNotFalse( $key );
+		$cart_item = WC()->cart->get_cart_item( $key );
+		$this->assertSame( '1', \PPOM\WooCommerce\Cart\CartHandler::control_cart_quantity( '1', $key ) );
+		$this->assertSame( '1', \PPOM\WooCommerce\Cart\CartHandler::control_checkout_quantity( '1', $cart_item, $key ) );
+		$order = $this->create_order_from_real_cart();
+		$item  = $this->get_first_order_item( $order );
+		$this->assertSame( 1, \PPOM\WooCommerce\Cart\CartHandler::control_order_item_quantity( 1, $item ) );
+		$this->assertArrayNotHasKey( 'sizes', $item->get_meta( '_ppom_fields', true )['fields'] );
+
+		// Previously saved orders can still contain the retained hidden values.
+		$item->update_meta_data( '_ppom_fields', $cart_item['ppom'] );
+		$item->save();
+		$this->assertSame( 1, \PPOM\WooCommerce\Cart\CartHandler::control_order_item_quantity( 1, $item ) );
+		$this->assertSame( '1', \PPOM\WooCommerce\Cart\CartHandler::control_oder_item_quantity( '1', $item ) );
+		$this->assertSame( '1', \PPOM\WooCommerce\Cart\CartHandler::control_email_item_quantity( '1', $item ) );
 	}
 }

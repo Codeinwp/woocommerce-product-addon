@@ -32,7 +32,7 @@ final class OrderHandler {
 	 * Stores PPOM metadata on an order line item.
 	 *
 	 * Saves formatted display values as line-item meta and preserves the raw PPOM
-	 * payload in `_ppom_fields` for later formatting and replay.
+	 * payload for visible fields in `_ppom_fields` for later formatting and replay.
 	 *
 	 * @param WC_Order_Item_Product $item          Order line item.
 	 * @param string                $cart_item_key Cart item key.
@@ -79,9 +79,15 @@ final class OrderHandler {
 			}
 		}
 
+		foreach ( $values['ppom']['fields'] as $data_name => $value ) {
+			if ( Helpers::is_field_hidden_in_payload( (string) $data_name, $values['ppom'] ) ) {
+				unset( $values['ppom']['fields'][ $data_name ] );
+			}
+		}
+
 		$values['ppom']['fields'] = self::posted_fields_without_cropper_payloads( $values['ppom']['fields'], $cropper_fields );
 
-		// Since 15.2, saving all fields as another meta
+		// Keep the visible field payload for formatting and replay.
 		$item->update_meta_data( '_ppom_fields', $values ['ppom'] );
 	}
 

@@ -864,7 +864,7 @@ final class CartHandler {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, (array) $cart_item['ppom'] );
 
 		// var_dump(!$ppom_quantitiles_allow_update_cart);
 		// If no quantity updated then return default
@@ -2040,7 +2040,7 @@ final class CartHandler {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, (array) $cart_item['ppom'] );
 
 		// If no quantity updated then return default
 		if ( $ppom_has_quantities > 0 ) {
@@ -2061,13 +2061,14 @@ final class CartHandler {
 			return $quantity;
 		}
 
+		$ppom_payload     = $ppom_fields_post;
 		$ppom_fields_post = $ppom_fields_post['fields'];
 
 		if ( Helpers::is_cart_quantity_updatable( $product_id ) ) {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, $ppom_payload );
 
 		if ( $ppom_has_quantities > 0 ) {
 			$quantity = '<strong class="product-quantity">' . sprintf( '&times; %s', $ppom_has_quantities ) . '</strong>';
@@ -2087,16 +2088,17 @@ final class CartHandler {
 			return $quantity;
 		}
 
+		$ppom_payload     = $ppom_fields_post;
 		$ppom_fields_post = $ppom_fields_post['fields'];
 
 		if ( Helpers::is_cart_quantity_updatable( $product_id ) ) {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, $ppom_payload );
 
 		if ( $ppom_has_quantities > 0 ) {
-			$quantity = '<strong class="product-quantity">' . esc_html( $ppom_has_quantities ) . '</strong>';
+			$quantity = '<strong class="product-quantity">' . esc_html( (string) $ppom_has_quantities ) . '</strong>';
 		}
 
 		return $quantity;
@@ -2113,13 +2115,14 @@ final class CartHandler {
 			return $quantity;
 		}
 
+		$ppom_payload     = $ppom_fields_post;
 		$ppom_fields_post = $ppom_fields_post['fields'];
 
 		if ( Helpers::is_cart_quantity_updatable( $product_id ) ) {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, $ppom_payload );
 
 		if ( $ppom_has_quantities > 0 ) {
 			$quantity = $ppom_has_quantities;

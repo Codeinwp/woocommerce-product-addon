@@ -5335,42 +5335,6 @@ parameters:
 			path: src/Pricing/Engine.php
 
 		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_total_quantities\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_total_quantities\(\) has parameter \$ppom_fields_post with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_total_quantities\(\) has parameter \$product_id with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_has_discount_matrix\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_has_discount_matrix\(\) has parameter \$product with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_has_discount_matrix\(\) has parameter \$quantity with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
 			message: '#^Method PPOM\\Pricing\\Engine\:\:price_is_matrix_found\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -5402,30 +5366,6 @@ parameters:
 
 		-
 			message: '#^Method PPOM\\Pricing\\Engine\:\:price_is_matrix_found\(\) has parameter \$product_quantity with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has parameter \$pricematrix_fields with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has parameter \$product with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has parameter \$product_quantity with no type specified\.$#'
 			identifier: missingType.parameter
 			count: 1
 			path: src/Pricing/Engine.php
