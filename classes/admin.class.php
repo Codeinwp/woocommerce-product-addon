@@ -1911,7 +1911,7 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 	}
 
 	/**
-	 * Reads a sanitize_key array from $_POST.
+	 * Reads a term-slug array from $_POST, keeping percent-encoded octets of non-Latin slugs.
 	 *
 	 * Nonce verification is performed by the caller before invoking this helper.
 	 *
@@ -1920,11 +1920,12 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 	 */
 	private static function posted_slug_list( $key ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
-		if ( ! isset( $_POST[ $key ] ) || ! is_array( $_POST[ $key ] ) ) {
+		if ( ! isset( $_POST[ $key ] ) || ! is_array( $_POST[ $key ] ) || in_array( false, array_map( 'is_string', $_POST[ $key ] ), true ) ) {
 			return array();
 		}
 
-		return array_values( array_unique( array_filter( array_map( 'sanitize_key', wp_unslash( $_POST[ $key ] ) ) ) ) );
+		// Unfiltered on purpose: transliteration plugins hooked on sanitize_title rewrite encoded slugs.
+		return array_values( array_unique( array_filter( array_map( 'sanitize_title_with_dashes', wp_unslash( $_POST[ $key ] ) ) ) ) );
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 	}
 

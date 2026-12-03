@@ -618,6 +618,44 @@ class Test_Rest_And_Admin extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Ensure posted category and tag slugs are stored exactly, including percent-encoded non-Latin slugs.
+	 *
+	 * @return void
+	 */
+	public function testSaveAttachSelectionsKeepsPercentEncodedTermSlugs(): void {
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'field', 'Field' ),
+			)
+		);
+
+		$cyrillic_tag = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_tag', 'name' => 'Кружка' ) ), 'product_tag' );
+		$ascii_tag    = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_tag', 'name' => 'Summer' ) ), 'product_tag' );
+		$cyrillic_cat = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_cat', 'name' => 'Одежда' ) ), 'product_cat' );
+		$this->assertStringContainsString( '%', $cyrillic_tag->slug );
+		$this->assertStringContainsString( '%', $cyrillic_cat->slug );
+
+		$_POST['ppom-attach-to-categories'] = array( $cyrillic_cat->slug );
+		$_POST['ppom-attach-to-tags']       = array( $cyrillic_tag->slug, $ascii_tag->slug );
+
+		$counts = NM_PersonalizedProduct_Admin::save_attach_selections_from_request( $meta_id, true );
+
+		$saved_row = $this->get_ppom_meta_row( $meta_id );
+		$this->assertSame( 2, $counts['tags'] );
+		$this->assertSame( $cyrillic_cat->slug, $saved_row['productmeta_categories'] );
+		$this->assertSame( serialize( array( $cyrillic_tag->slug, $ascii_tag->slug ) ), $saved_row['productmeta_tags'] );
+
+		$admin      = new NM_PersonalizedProduct_Admin();
+		$tag_values = wp_list_pluck( $admin->get_wc_tags( $saved_row )['options'], 'value' );
+		$cat_values = wp_list_pluck( $admin->get_wc_categories( $saved_row )['options'], 'value' );
+		sort( $tag_values );
+		$expected_tags = array( $cyrillic_tag->slug, $ascii_tag->slug );
+		sort( $expected_tags );
+		$this->assertSame( $expected_tags, $tag_values );
+		$this->assertSame( array( $cyrillic_cat->slug ), $cat_values );
+	}
+
+	/**
 	 * Test that the nonce refresh endpoint returns fresh nonces.
 	 *
 	 * @return void
