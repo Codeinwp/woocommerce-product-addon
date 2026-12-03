@@ -5215,30 +5215,6 @@ parameters:
 			path: src/Pricing/Engine.php
 
 		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_fixedprice_chunk\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_fixedprice_chunk\(\) has parameter \$fixedprice_options with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_fixedprice_chunk\(\) has parameter \$product with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_fixedprice_chunk\(\) has parameter \$product_quantity with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
 			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_addon_total\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -5335,42 +5311,6 @@ parameters:
 			path: src/Pricing/Engine.php
 
 		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_total_quantities\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_total_quantities\(\) has parameter \$ppom_fields_post with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_get_total_quantities\(\) has parameter \$product_id with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_has_discount_matrix\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_has_discount_matrix\(\) has parameter \$product with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_has_discount_matrix\(\) has parameter \$quantity with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
 			message: '#^Method PPOM\\Pricing\\Engine\:\:price_is_matrix_found\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -5402,30 +5342,6 @@ parameters:
 
 		-
 			message: '#^Method PPOM\\Pricing\\Engine\:\:price_is_matrix_found\(\) has parameter \$product_quantity with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has parameter \$pricematrix_fields with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has parameter \$product with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Pricing/Engine.php
-
-		-
-			message: '#^Method PPOM\\Pricing\\Engine\:\:price_matrix_chunk\(\) has parameter \$product_quantity with no type specified\.$#'
 			identifier: missingType.parameter
 			count: 1
 			path: src/Pricing/Engine.php
@@ -5515,7 +5431,7 @@ parameters:
 			path: src/Support/Helpers.php
 
 		-
-			message: '#^Call to function is_array\(\) with list will always evaluate to true\.$#'
+			message: '#^Call to function is_array\(\) with list<mixed> will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
 			path: src/Support/Helpers.php
@@ -5618,30 +5534,6 @@ parameters:
 
 		-
 			message: '#^Method PPOM\\Support\\Helpers\:\:attach_fields_to_product\(\) has parameter \$product_id with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:convert_options_to_key_val\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:convert_options_to_key_val\(\) has parameter \$meta with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:convert_options_to_key_val\(\) has parameter \$options with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:convert_options_to_key_val\(\) has parameter \$product with no type specified\.$#'
 			identifier: missingType.parameter
 			count: 1
 			path: src/Support/Helpers.php

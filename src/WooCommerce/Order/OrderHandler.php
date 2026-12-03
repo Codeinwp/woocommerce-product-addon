@@ -32,7 +32,7 @@ final class OrderHandler {
 	 * Stores PPOM metadata on an order line item.
 	 *
 	 * Saves formatted display values as line-item meta and preserves the raw PPOM
-	 * payload in `_ppom_fields` for later formatting and replay.
+	 * payload for visible fields in `_ppom_fields` for later formatting and replay.
 	 *
 	 * @param WC_Order_Item_Product $item          Order line item.
 	 * @param string                $cart_item_key Cart item key.
@@ -79,10 +79,60 @@ final class OrderHandler {
 			}
 		}
 
+		$values['ppom'] = self::visible_order_payload( $values['ppom'] );
+
 		$values['ppom']['fields'] = self::posted_fields_without_cropper_payloads( $values['ppom']['fields'], $cropper_fields );
 
-		// Since 15.2, saving all fields as another meta
+		// Keep the visible field payload for formatting and replay.
 		$item->update_meta_data( '_ppom_fields', $values ['ppom'] );
+	}
+
+	/**
+	 * Remove hidden fields and their auxiliary pricing/unit data before replay storage.
+	 *
+	 * @param array<string, mixed> $ppom Cart payload.
+	 * @return array<string, mixed>
+	 */
+	private static function visible_order_payload( array $ppom ): array {
+		foreach ( array( 'fields', 'unit' ) as $key ) {
+			foreach ( isset( $ppom[ $key ] ) && is_array( $ppom[ $key ] ) ? $ppom[ $key ] : array() as $data_name => $value ) {
+				if ( Helpers::is_field_hidden_in_payload( (string) $data_name, $ppom ) ) {
+					unset( $ppom[ $key ][ $data_name ] );
+				}
+			}
+		}
+		if ( isset( $ppom['unit'] ) && array() === $ppom['unit'] ) {
+			unset( $ppom['unit'] );
+		}
+
+		$is_visible = static function ( $row ) use ( $ppom ): bool {
+			return ! is_array( $row ) || ! isset( $row['data_name'] ) || ! is_scalar( $row['data_name'] ) || ! Helpers::is_field_hidden_in_payload( (string) $row['data_name'], $ppom );
+		};
+		foreach ( array( 'ppom_pricematrix', 'ppom_option_price' ) as $key ) {
+			$rows = isset( $ppom[ $key ] ) && is_string( $ppom[ $key ] ) ? json_decode( $ppom[ $key ], true ) : null;
+			if ( ! is_array( $rows ) && isset( $ppom[ $key ] ) && is_string( $ppom[ $key ] ) ) {
+				$rows = json_decode( wp_unslash( $ppom[ $key ] ), true );
+			}
+			if ( ! is_array( $rows ) ) {
+				continue;
+			}
+			$visible = array_filter( $rows, $is_visible );
+			if ( $visible === $rows ) {
+				continue;
+			}
+			if ( empty( $visible ) ) {
+				unset( $ppom[ $key ] );
+			} else {
+				// The nested JSON crosses WordPress's metadata unslashing boundary.
+				$encoded      = wp_json_encode( 'ppom_option_price' === $key ? array_values( $visible ) : $visible );
+				$ppom[ $key ] = is_string( $encoded ) ? wp_slash( $encoded ) : $encoded;
+			}
+		}
+		if ( isset( $ppom['price_matrix_found'] ) && ! $is_visible( $ppom['price_matrix_found'] ) ) {
+			unset( $ppom['price_matrix_found'] );
+		}
+
+		return $ppom;
 	}
 
 	/**

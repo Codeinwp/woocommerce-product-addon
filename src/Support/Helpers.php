@@ -1279,7 +1279,16 @@ final class Helpers {
 	}
 
 
-	public static function convert_options_to_key_val( $options, $meta, $product ) {
+	/**
+	 * Normalize saved options for display or a cart item's pricing context.
+	 *
+	 * @param string|array<array-key, array<string, mixed>> $options Saved options.
+	 * @param array<string, mixed>|string $meta Field definition from get_field_meta_by_dataname().
+	 * @param \WC_Product|false|null $product Product.
+	 * @param array<string, mixed>|null $ppom Cart payload; null preserves catalog behavior.
+	 * @return mixed Filtered options, or the original empty value.
+	 */
+	public static function convert_options_to_key_val( $options, $meta, $product, ?array $ppom = null ) {
 
 		if ( empty( $options ) ) {
 			return $options;
@@ -1342,7 +1351,7 @@ final class Helpers {
 				$product_price = Callbacks::convert_price_back( $product_price );
 
 				// For quantities if default price is set
-				if ( $meta['type'] == 'quantities' ) {
+				if ( $meta_type == 'quantities' ) {
 					$quantities_dp = '';
 					if ( Engine::is_field_has_price( $meta ) ) {
 						$quantities_dp = isset( $meta['default_price'] ) && $meta['default_price'] != '' ? $meta['default_price'] : '';
@@ -1350,11 +1359,11 @@ final class Helpers {
 
 					$option_price = isset( $option['price'] ) && $option['price'] != '' ? $option['price'] : $quantities_dp;
 
-					// When a price matrix is attached, the matrix drives
-					// pricing from the total quantity — quantities own
-					// option prices are ignored everywhere (display, price
-					// table and cart).
-					if ( $product && self::has_field_by_type( self::get_product_id( $product ), 'pricematrix' ) ) {
+					// Only an active matrix replaces the quantities' own prices in the cart.
+					$matrix = null === $ppom
+						? ( $product && self::has_field_by_type( self::get_product_id( $product ), 'pricematrix' ) )
+						: Engine::resolve_price_matrix_field( array( 'data' => $product, 'ppom' => $ppom ) );
+					if ( $matrix ) {
 						$option_price = '';
 					}
 				}
@@ -1956,8 +1965,11 @@ final class Helpers {
 
 		$max_quantity = null;
 		if ( isset( $cart_item['ppom']['ppom_pricematrix'] ) ) {
-			$matrix       = json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
+			$matrix       = (array) json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
 			$last_range   = end( $matrix );
+			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && self::is_field_hidden_in_payload( (string) $last_range->data_name, $cart_item['ppom'] ) ) {
+				return null;
+			}
 			$qty_ranges   = explode( '-', $last_range->raw );
 			$max_quantity = $qty_ranges[1];
 		}
@@ -2833,7 +2845,7 @@ final class Helpers {
 		$fields_found = array();
 		foreach ( $ppom->fields as $field ) {
 
-			if ( ! isset( $field['type'] ) ) {
+			if ( ! isset( $field['type'] ) || self::is_field_hidden_by_condition( $field['data_name'] ?? '' ) ) {
 				continue;
 			}
 
