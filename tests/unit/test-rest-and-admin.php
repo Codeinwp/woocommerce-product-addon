@@ -656,6 +656,69 @@ class Test_Rest_And_Admin extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Ensure a posted slug list with a non-string entry stores no slugs instead of failing.
+	 *
+	 * @return void
+	 */
+	public function testSaveAttachSelectionsIgnoresSlugListWithNonStringEntry(): void {
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'field', 'Field' ),
+			)
+		);
+
+		$_POST['ppom-attach-to-tags'] = array( 'summer', array( 'x' ) );
+
+		$counts = NM_PersonalizedProduct_Admin::save_attach_selections_from_request( $meta_id, true );
+
+		$this->assertSame( 0, $counts['tags'] );
+		$this->assertSame( '', $this->get_ppom_meta_row( $meta_id )['productmeta_tags'] );
+	}
+
+	/**
+	 * Ensure stored encoded slugs still resolve when a sanitize_title filter transliterates them.
+	 *
+	 * @return void
+	 */
+	public function testStoredEncodedSlugsResolveWhenSanitizeTitleIsTransliterated(): void {
+		$cyrillic_tag = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_tag', 'name' => 'Кружка' ) ), 'product_tag' );
+		$cyrillic_cat = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_cat', 'name' => 'Одежда' ) ), 'product_cat' );
+		$ascii_cat    = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_cat', 'name' => 'Clothing' ) ), 'product_cat' );
+		$product      = $this->create_simple_product();
+		wp_set_object_terms( $product->get_id(), array( $cyrillic_tag->term_id ), 'product_tag' );
+
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'field', 'Field' ),
+			)
+		);
+		// Legacy free-text category values were normalized on lookup.
+		NM_PersonalizedProduct_Admin::save_categories_and_tags( $meta_id, array( $cyrillic_cat->slug, 'Clothing' ), array( $cyrillic_tag->slug ) );
+		$saved_row = $this->get_ppom_meta_row( $meta_id );
+
+		$transliterate = static function ( $title ) {
+			return rawurldecode( $title ) !== $title ? 'transliterated' : $title;
+		};
+		add_filter( 'sanitize_title', $transliterate, 0 );
+
+		$admin      = new NM_PersonalizedProduct_Admin();
+		$tag_values = wp_list_pluck( $admin->get_wc_tags( $saved_row )['options'], 'value' );
+		$cat_values = wp_list_pluck( $admin->get_wc_categories( $saved_row )['options'], 'value' );
+		$preview    = new ReflectionMethod( NM_PersonalizedProduct_Admin::class, 'get_category_tag_product_ids_for_ppom' );
+		$preview->setAccessible( true );
+		$preview_ids = $preview->invoke( $admin, $meta_id );
+
+		remove_filter( 'sanitize_title', $transliterate, 0 );
+
+		sort( $cat_values );
+		$expected_cats = array( $cyrillic_cat->slug, $ascii_cat->slug );
+		sort( $expected_cats );
+		$this->assertSame( array( $cyrillic_tag->slug ), $tag_values );
+		$this->assertSame( $expected_cats, $cat_values );
+		$this->assertSame( array( $product->get_id() ), $preview_ids );
+	}
+
+	/**
 	 * Test that the nonce refresh endpoint returns fresh nonces.
 	 *
 	 * @return void
