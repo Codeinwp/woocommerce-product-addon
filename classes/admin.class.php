@@ -999,17 +999,9 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 			return $result;
 		}
 
-		$terms = get_terms(
-			array(
-				'taxonomy'   => 'product_cat',
-				'slug'       => $used_slugs,
-				'orderby'    => 'name',
-				'order'      => 'ASC',
-				'hide_empty' => false,
-			)
-		);
+		$terms = self::get_terms_by_stored_slugs( 'product_cat', $used_slugs );
 
-		if ( empty( $terms ) || is_wp_error( $terms ) ) {
+		if ( empty( $terms ) ) {
 			return $result;
 		}
 
@@ -1053,17 +1045,9 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 			return $result;
 		}
 
-		$terms = get_terms(
-			array(
-				'taxonomy'   => 'product_tag',
-				'slug'       => $used_slugs,
-				'orderby'    => 'name',
-				'order'      => 'ASC',
-				'hide_empty' => false,
-			)
-		);
+		$terms = self::get_terms_by_stored_slugs( 'product_tag', $used_slugs );
 
-		if ( empty( $terms ) || is_wp_error( $terms ) ) {
+		if ( empty( $terms ) ) {
 			return $result;
 		}
 
@@ -1077,6 +1061,36 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Returns the terms matching stored attachment slugs, ordered by name.
+	 *
+	 * Keeps an already-canonical stored slug as-is: get_terms() runs each slug through filtered
+	 * sanitize_title(), where transliteration plugins rewrite percent-encoded slugs.
+	 *
+	 * @param string   $taxonomy Taxonomy name.
+	 * @param string[] $slugs    Non-empty list of stored slugs.
+	 * @return WP_Term[]
+	 */
+	private static function get_terms_by_stored_slugs( string $taxonomy, array $slugs ): array {
+		$keep_canonical_slug = static function ( $title, $raw_title ) {
+			return is_string( $raw_title ) && '' !== $raw_title && sanitize_title_with_dashes( $raw_title ) === $raw_title ? $raw_title : $title;
+		};
+
+		add_filter( 'sanitize_title', $keep_canonical_slug, PHP_INT_MAX, 2 );
+		$terms = get_terms(
+			array(
+				'taxonomy'   => $taxonomy,
+				'slug'       => $slugs,
+				'orderby'    => 'name',
+				'order'      => 'ASC',
+				'hide_empty' => false,
+			)
+		);
+		remove_filter( 'sanitize_title', $keep_canonical_slug, PHP_INT_MAX );
+
+		return is_array( $terms ) ? $terms : array();
 	}
 
 	/**
@@ -1573,37 +1587,30 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 				$category_lines = array();
 			}
 
-			$category_slugs = array_filter(
-				array_map(
-					'sanitize_title',
-					$category_lines
-				)
-			);
+			$category_slugs = array_filter( array_map( 'trim', $category_lines ) );
 		}
 
 		$tag_slugs = array();
 		if ( ! empty( $row['productmeta_tags'] ) ) {
 			$parsed_tags = maybe_unserialize( $row['productmeta_tags'] );
 			if ( is_array( $parsed_tags ) ) {
-				$tag_slugs = array_filter( array_map( 'sanitize_title', $parsed_tags ) );
+				$tag_slugs = array_filter( array_map( 'trim', $parsed_tags ) );
 			}
 		}
 
 		$tax_query = array();
-		if ( ! empty( $category_slugs ) ) {
-			$tax_query[] = array(
-				'taxonomy' => 'product_cat',
-				'field'    => 'slug',
-				'terms'    => $category_slugs,
-			);
-		}
-
-		if ( ! empty( $tag_slugs ) ) {
-			$tax_query[] = array(
-				'taxonomy' => 'product_tag',
-				'field'    => 'slug',
-				'terms'    => $tag_slugs,
-			);
+		foreach ( array(
+			'product_cat' => $category_slugs,
+			'product_tag' => $tag_slugs,
+		) as $taxonomy => $slugs ) {
+			$term_ids = empty( $slugs ) ? array() : wp_list_pluck( self::get_terms_by_stored_slugs( $taxonomy, $slugs ), 'term_id' );
+			if ( ! empty( $term_ids ) ) {
+				$tax_query[] = array(
+					'taxonomy' => $taxonomy,
+					'field'    => 'term_id',
+					'terms'    => $term_ids,
+				);
+			}
 		}
 
 		if ( empty( $tax_query ) ) {
@@ -1911,7 +1918,7 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 	}
 
 	/**
-	 * Reads a sanitize_key array from $_POST.
+	 * Reads a term-slug array from $_POST, keeping percent-encoded octets of non-Latin slugs.
 	 *
 	 * Nonce verification is performed by the caller before invoking this helper.
 	 *
@@ -1920,11 +1927,12 @@ class NM_PersonalizedProduct_Admin extends NM_PersonalizedProduct {
 	 */
 	private static function posted_slug_list( $key ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
-		if ( ! isset( $_POST[ $key ] ) || ! is_array( $_POST[ $key ] ) ) {
+		if ( ! isset( $_POST[ $key ] ) || ! is_array( $_POST[ $key ] ) || in_array( false, array_map( 'is_string', $_POST[ $key ] ), true ) ) {
 			return array();
 		}
 
-		return array_values( array_unique( array_filter( array_map( 'sanitize_key', wp_unslash( $_POST[ $key ] ) ) ) ) );
+		// Unfiltered on purpose: transliteration plugins hooked on sanitize_title rewrite encoded slugs.
+		return array_values( array_unique( array_filter( array_map( 'sanitize_title_with_dashes', wp_unslash( $_POST[ $key ] ) ) ) ) );
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 	}
 
