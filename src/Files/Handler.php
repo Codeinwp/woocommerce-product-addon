@@ -1226,7 +1226,7 @@ final class Handler {
 
 			// large view
 			$image_url = self::get_dir_url() . $file_name . '?nocache=' . time();
-			$html     .= '<div style="display:none" id="u_i_c_big_' . $file_id . '"><p id="thumb-thickbox"><img src="' . $image_url . '" /></p></div>';
+			$html     .= '<div style="display:none" id="u_i_c_big_' . $file_id . '"><p id="thumb-thickbox"><img src="' . esc_url( $image_url ) . '" loading="lazy" /></p></div>';
 
 			// Loading Modals
 			$modal_vars = array(

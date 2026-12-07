@@ -1108,7 +1108,7 @@ function ppom_setup_file_upload_input( file_input, $scope ) {
 								file.id +
 								'"><img src="' +
 								file_full +
-								'" /></div>'
+								'" loading="lazy" /></div>'
 						);
 
 					// Aviary editing tools
