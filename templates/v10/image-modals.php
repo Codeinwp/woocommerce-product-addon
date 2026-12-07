@@ -14,7 +14,7 @@ $modal_id = 'modalImage' . $image_id;
 			<h3><?php echo $image_title; ?></h3>
 		</header>
 		<div class="ppom-popup-body">
-			<img src="<?php echo esc_url( $image_full ); ?>">
+			<img src="<?php echo esc_url( $image_full ); ?>" loading="lazy">
 		</div>
 		<footer class="ppom-popup-footer">
 			<a href="#" class="ppom-popup-button ppom-popup-close-js"><?php esc_html_e( 'Close', 'woocommerce-product-addon' ); ?></a>

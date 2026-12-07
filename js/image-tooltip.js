@@ -33,58 +33,74 @@
 		}
 
 		return this.each( function () {
-			const imgContainer = $( '<p>', {
-				css: {
-					display: 'none',
-					backgroundColor: options.backgroundColor,
-					padding: '5px',
-					position: 'fixed',
-					'max-width': '350px',
-					'z-index': '9999',
-				},
-			} );
+			const thumb = $( this );
+			/** @type {jQuery|null} */
+			let imgContainer = null;
+			/** @type {{x: number, y: number}} */
+			const pointer = { x: 0, y: 0 };
 
-			const img = $( '<img>', {
-				src:
-					$( this ).data( 'image-tooltip' ) ||
-					$( this ).attr( 'src' ),
-				alt: 'Image Not Available',
-				width: options.imgWidth,
-			} );
+			function position() {
+				imgContainer.css( {
+					left:
+						calLeft( pointer.x, imgContainer.outerWidth() ) + 'px',
+					top: calTop( pointer.y, imgContainer.outerHeight() ) + 'px',
+				} );
+			}
 
-			imgContainer.append( img );
+			// Built on first hover so the large image is only fetched when used.
+			function getContainer() {
+				if ( imgContainer ) {
+					return imgContainer;
+				}
 
-			$( this )
+				imgContainer = $( '<p>', {
+					css: {
+						display: 'none',
+						backgroundColor: options.backgroundColor,
+						padding: '5px',
+						position: 'fixed',
+						'max-width': '350px',
+						'z-index': '9999',
+					},
+				} );
+
+				const img = $( '<img>', {
+					alt: 'Image Not Available',
+					width: options.imgWidth,
+				} );
+
+				// Size is unknown until the image arrives.
+				img.on( 'load', position );
+				img.attr(
+					'src',
+					thumb.data( 'image-tooltip' ) || thumb.attr( 'src' )
+				);
+
+				return imgContainer.append( img );
+			}
+
+			thumb
 				.hover(
 					function ( e ) {
-						imgContainer.css( {
-							left:
-								calLeft(
-									e.clientX,
-									imgContainer.outerWidth()
-								) + 'px',
-							top:
-								calTop(
-									e.clientY,
-									imgContainer.outerHeight()
-								) + 'px',
-						} );
+						pointer.x = e.clientX;
+						pointer.y = e.clientY;
+						getContainer();
+						position();
 						$( 'body' ).append( imgContainer );
 						imgContainer.fadeIn( 'fast' );
 					},
 					function () {
-						imgContainer.remove();
+						if ( imgContainer ) {
+							imgContainer.remove();
+						}
 					}
 				)
 				.mousemove( function ( e ) {
-					imgContainer.css( {
-						left:
-							calLeft( e.clientX, imgContainer.outerWidth() ) +
-							'px',
-						top:
-							calTop( e.clientY, imgContainer.outerHeight() ) +
-							'px',
-					} );
+					pointer.x = e.clientX;
+					pointer.y = e.clientY;
+					if ( imgContainer ) {
+						position();
+					}
 				} );
 		} );
 	};
