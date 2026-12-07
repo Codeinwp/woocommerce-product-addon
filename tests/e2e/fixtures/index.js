@@ -18,6 +18,7 @@ export {
 	buildDateField,
 	buildFileField,
 	buildHtmlField,
+	buildImageField,
 	buildNumberField,
 	buildPriceMatrixField,
 	buildQuantitiesField,
