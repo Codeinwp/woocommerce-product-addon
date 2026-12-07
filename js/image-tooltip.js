@@ -84,14 +84,14 @@
 					function ( e ) {
 						pointer.x = e.clientX;
 						pointer.y = e.clientY;
-						getContainer();
+						$( 'body' ).append( getContainer() );
 						position();
-						$( 'body' ).append( imgContainer );
 						imgContainer.fadeIn( 'fast' );
 					},
 					function () {
+						// Detach, not remove: remove() drops the image's load handler.
 						if ( imgContainer ) {
-							imgContainer.remove();
+							imgContainer.detach();
 						}
 					}
 				)
