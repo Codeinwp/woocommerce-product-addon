@@ -2367,6 +2367,109 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	}
 
 	/**
+	 * @dataProvider classic_required_payloads
+	 * @return void
+	 */
+	public function test_classic_add_requires_fields_even_after_validation_passes( ?array $payload, bool $client_validation, bool $accepted ) {
+		$this->initialize_woocommerce_checkout_context();
+		$product_id = $this->create_required_engraving_product();
+		$this->set_ppom_option( 'ppom_enable_client_validation', $client_validation ? 'yes' : 'no' );
+		$validation_priority = has_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product' );
+		remove_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product', 10 );
+		\PPOM\Cart\WooCommerceCartLifecycleHooks::register();
+
+		try {
+			$_REQUEST['add-to-cart'] = (string) $product_id;
+			if ( null !== $payload ) {
+				$_POST['ppom'] = $payload;
+			}
+			WC_Form_Handler::add_to_cart_action();
+
+			$this->assertSame( $accepted ? 1 : 0, WC()->cart->get_cart_contents_count() );
+			if ( ! $accepted ) {
+				$this->assertStringContainsString( 'Engraving is a required field', wp_strip_all_tags( wc_print_notices( true ) ) );
+			} else {
+				$item = current( WC()->cart->get_cart() );
+				$this->assertSame( $payload['fields']['engraving'], $item['ppom']['fields']['engraving'] );
+			}
+		} finally {
+			remove_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product', 10 );
+			if ( false !== $validation_priority ) {
+				add_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product', $validation_priority, 5 );
+			}
+		}
+	}
+
+	/**
+	 * @return array<string, array{0: array<string, mixed>|null, 1: bool, 2: bool}>
+	 */
+	public static function classic_required_payloads(): array {
+		$payloads = array(
+			'absent'       => array( null, false ),
+			'fieldless'    => array( array( 'marker' => '1' ), false ),
+			'empty map'    => array( array( 'fields' => array() ), false ),
+			'empty value'  => array( array( 'fields' => array( 'engraving' => '' ) ), false ),
+			'empty array'  => array( array( 'fields' => array( 'engraving' => array( '' ) ) ), false ),
+			'filled value' => array( array( 'fields' => array( 'engraving' => 'Hello' ) ), true ),
+			'zero value'   => array( array( 'fields' => array( 'engraving' => '0' ) ), true ),
+		);
+		$cases    = array();
+		foreach ( array( false, true ) as $client_validation ) {
+			foreach ( $payloads as $name => $case ) {
+				$cases[ $name . ( $client_validation ? ' client' : ' server' ) ] = array( $case[0], $client_validation, $case[1] );
+			}
+		}
+		return $cases;
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_rejected_add_consumes_recorded_validation() {
+		$this->initialize_woocommerce_checkout_context();
+		$product_id = $this->create_required_engraving_product();
+		$this->assertTrue( apply_filters( 'woocommerce_add_to_cart_validation', true, $product_id, 1 ) );
+		$this->assertFalse( WC()->cart->add_to_cart( $product_id ) );
+		wc_clear_notices();
+		$_POST['ppom'] = array( 'fields' => array( 'engraving' => 'Hello' ) );
+
+		add_filter( 'ppom_add_to_cart_validation', '__return_false' );
+		try {
+			$this->assertFalse( WC()->cart->add_to_cart( $product_id ) );
+		} finally {
+			remove_filter( 'ppom_add_to_cart_validation', '__return_false' );
+		}
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_order_again_keeps_required_values_without_posted_fields() {
+		$this->initialize_woocommerce_checkout_context();
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$product_id = $this->create_required_engraving_product();
+		$payload    = array( 'fields' => array( 'engraving' => 'Hello' ) );
+		$this->assertNotFalse( $this->add_product_to_real_cart( $product_id, $payload ) );
+		$order = $this->create_order_from_real_cart();
+		$order->set_customer_id( $customer_id );
+		$order->set_status( 'completed' );
+		$order->save();
+		WC()->cart->empty_cart();
+		$_POST = array();
+
+		$session  = new WC_Cart_Session( WC()->cart );
+		$populate = new ReflectionMethod( WC_Cart_Session::class, 'populate_cart_from_order' );
+		$populate->setAccessible( true );
+		$cart     = $populate->invoke( $session, $order->get_id(), array() );
+
+		$this->assertCount( 1, $cart );
+		$item = current( $cart );
+		$this->assertSame( 'Hello', $item['ppom']['fields']['engraving'] );
+		$this->assertSame( 0, wc_notice_count( 'error' ) );
+	}
+
+	/**
 	 * Adds a product with WC_Cart::add_to_cart() and no validation filter, as PayPal Payments does.
 	 *
 	 * @param int                       $product_id Product to add.

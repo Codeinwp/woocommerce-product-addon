@@ -341,13 +341,13 @@ final class ProductHandler {
 	}
 
 	/**
-	 * Validates PPOM fields when the add skipped WooCommerce's add-to-cart validation.
+	 * Checks required values on cart adds and validates adds that skipped the filter.
 	 *
 	 * PayPal Payments' buttons copy the product form into $_POST and call
 	 * WC_Cart::add_to_cart() directly. An add that follows a passed validation
-	 * of the same product (form submit) uses up that result; adds made from
-	 * inside the filter keep the outer result. Store API adds are neither
-	 * recorded nor checked here; validate_store_api_add_to_cart() checks them.
+	 * of the same product (form submit) uses up that result after checking required
+	 * values; adds made from inside the filter keep the outer result. Store API
+	 * adds are neither recorded nor checked here; validate_store_api_add_to_cart() checks them.
 	 * PayPal's price simulations run on a half-filled form and are skipped; the
 	 * add made on button click is checked.
 	 *
@@ -364,10 +364,8 @@ final class ProductHandler {
 			return true;
 		}
 
-		if ( isset( self::$validated_adds[ $product_id ] ) ) {
-			unset( self::$validated_adds[ $product_id ] );
-			return true;
-		}
+		$was_validated = isset( self::$validated_adds[ $product_id ] );
+		unset( self::$validated_adds[ $product_id ] );
 
 		$ppom = new PPOM_Meta( $product_id );
 		if ( ! $ppom->fields ) {
@@ -379,6 +377,10 @@ final class ProductHandler {
 		if ( null !== $missing ) {
 			Helpers::wc_add_notice( self::required_field_message( $missing ) );
 			return false;
+		}
+
+		if ( $was_validated ) {
+			return true;
 		}
 
 		$passed = self::validate_product( true, $product_id, $quantity, $variation_id );
