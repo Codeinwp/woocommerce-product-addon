@@ -2303,6 +2303,8 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 		$product_id = $this->create_required_engraving_product();
 
 		$bundled_key = WC()->cart->add_to_cart( $product_id, 1, 0, array(), array( 'bundled_by' => 'container-key' ) );
+		WC()->checkout()->check_cart_items();
+		$this->assertSame( 0, wc_notice_count( 'error' ) );
 		WC()->cart->empty_cart();
 		$standalone = $this->direct_add( $product_id, null );
 
@@ -2530,6 +2532,72 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 			'empty fields' => array( array() ),
 			'foreign row'  => array( array( 'engraving' => array( array( 'org' => '..' ) ) ) ),
 		);
+	}
+
+	/**
+	 * @dataProvider stored_required_payloads
+	 * @return void
+	 */
+	public function test_checkout_checks_required_values_restored_from_session( ?array $payload, bool $accepted, bool $client_validation, bool $store_api ) {
+		$this->initialize_woocommerce_checkout_context();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$this->set_ppom_option( 'ppom_enable_client_validation', $client_validation ? 'yes' : 'no' );
+		$product_id = $this->create_required_engraving_product();
+		$key = $this->add_product_to_real_cart( $product_id, array( 'fields' => array( 'engraving' => 'Hello' ) ) );
+		$this->assertIsString( $key );
+		$stored = WC()->cart->get_cart_item( $key );
+		unset( $stored['data'], $stored['ppom'] );
+		if ( null !== $payload ) {
+			$stored['ppom'] = $payload;
+		}
+		WC()->cart->empty_cart();
+		WC()->session->set( 'cart', array( $key => $stored ) );
+		$session = new WC_Cart_Session( WC()->cart );
+		$session->get_cart_from_session();
+		$this->assertCount( 1, WC()->cart->get_cart() );
+		wc_clear_notices();
+		$_POST['ppom'] = array( 'fields' => array( 'engraving' => $accepted ? '' : 'Request value' ) );
+
+		if ( $store_api ) {
+			$notices = '';
+			try {
+				( new \Automattic\WooCommerce\StoreApi\Utilities\CartController() )->validate_cart();
+			} catch ( \Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException $exception ) {
+				$notices = implode( ' ', $exception->getError()->get_error_messages() );
+			}
+		} else {
+			WC()->checkout()->check_cart_items();
+			$notices = wp_strip_all_tags( wc_print_notices( true ) );
+		}
+
+		$this->assertSame( $accepted, '' === $notices );
+		if ( ! $accepted ) {
+			$this->assertStringContainsString( 'Engraving is a required field', $notices );
+		}
+	}
+
+	/**
+	 * @return array<string, array{array<string, mixed>|null, bool, bool, bool}>
+	 */
+	public static function stored_required_payloads(): array {
+		$payloads = array(
+			'absent' => array( null, false ),
+			'fieldless' => array( array(), false ),
+			'empty map' => array( array( 'fields' => array() ), false ),
+			'empty value' => array( array( 'fields' => array( 'engraving' => '' ) ), false ),
+			'empty array' => array( array( 'fields' => array( 'engraving' => array( '' ) ) ), false ),
+			'filled value' => array( array( 'fields' => array( 'engraving' => 'Hello' ) ), true ),
+			'zero value' => array( array( 'fields' => array( 'engraving' => '0' ) ), true ),
+		);
+		$cases = array();
+		foreach ( array( false, true ) as $client_validation ) {
+			foreach ( array( false, true ) as $store_api ) {
+				foreach ( $payloads as $name => $case ) {
+					$cases[ $name . ( $client_validation ? ' client' : ' server' ) . ( $store_api ? ' API' : ' classic' ) ] = array( $case[0], $case[1], $client_validation, $store_api );
+				}
+			}
+		}
+		return $cases;
 	}
 
 	/**

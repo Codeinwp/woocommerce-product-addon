@@ -24,6 +24,7 @@ final class WooCommerceCartLifecycleHooks {
 		}
 
 		add_filter( 'woocommerce_add_cart_item_data', 'ppom_woocommerce_add_cart_item_data', 10, 4 );
+		add_action( 'woocommerce_check_cart_items', array( ProductHandler::class, 'validate_cart_items' ) );
 
 		// Express buttons and the Store API add products without the PPOM form.
 		add_filter( 'wcpay_payment_request_is_product_supported', 'ppom_woocommerce_supports_express_checkout', 10, 2 );

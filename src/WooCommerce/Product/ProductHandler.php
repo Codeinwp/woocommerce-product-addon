@@ -509,6 +509,22 @@ final class ProductHandler {
 	}
 
 	/**
+	 * Checks stored required values before checkout, including restored cart lines.
+	 *
+	 * @return void
+	 */
+	public static function validate_cart_items(): void {
+		foreach ( WC()->cart->get_cart() as $item ) {
+			if ( function_exists( 'wc_pb_is_bundled_cart_item' ) && wc_pb_is_bundled_cart_item( $item ) ) {
+				continue;
+			}
+
+			$payload = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
+			self::validate_required_payload( (int) $item['product_id'], (int) ( $item['variation_id'] ?? 0 ), $payload );
+		}
+	}
+
+	/**
 	 * Order Again passes restored cart data as the sixth validation argument.
 	 *
 	 * @param bool                      $passed         Earlier validation result.
