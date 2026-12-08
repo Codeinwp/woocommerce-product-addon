@@ -2601,6 +2601,24 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	}
 
 	/**
+	 * @return void
+	 */
+	public function test_order_creation_rejects_incomplete_cart_without_checkout_validation() {
+		$this->initialize_woocommerce_checkout_context();
+		$product_id = $this->create_required_engraving_product();
+		$key = $this->add_product_to_real_cart( $product_id, array( 'fields' => array( 'engraving' => 'Hello' ) ) );
+		$this->assertIsString( $key );
+		$contents = WC()->cart->get_cart();
+		unset( $contents[ $key ]['ppom'] );
+		WC()->cart->set_cart_contents( $contents );
+		$_POST['ppom'] = array( 'fields' => array( 'engraving' => 'Request value' ) );
+
+		$order_id = WC()->checkout()->create_order( array( 'payment_method' => 'cod' ) );
+		$this->assertWPError( $order_id );
+		$this->assertStringContainsString( 'Engraving is a required field', $order_id->get_error_message() );
+	}
+
+	/**
 	 * Adds a product with WC_Cart::add_to_cart() and no validation filter, as PayPal Payments does.
 	 *
 	 * @param int                       $product_id Product to add.

@@ -515,13 +515,45 @@ final class ProductHandler {
 	 */
 	public static function validate_cart_items(): void {
 		foreach ( WC()->cart->get_cart() as $item ) {
-			if ( function_exists( 'wc_pb_is_bundled_cart_item' ) && wc_pb_is_bundled_cart_item( $item ) ) {
-				continue;
+			$missing = self::missing_required_cart_field( $item );
+			if ( null !== $missing ) {
+				Helpers::wc_add_notice( self::required_field_message( $missing ) );
 			}
-
-			$payload = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
-			self::validate_required_payload( (int) $item['product_id'], (int) ( $item['variation_id'] ?? 0 ), $payload );
 		}
+	}
+
+	/**
+	 * Rejects incomplete cart lines before order builders attach them to an order.
+	 *
+	 * @param \WC_Order_Item_Product $item          Order item being built.
+	 * @param string                 $cart_item_key Source cart line key.
+	 * @param array<string, mixed>    $values        Source cart or snapshot line.
+	 * @return \WC_Order_Item_Product
+	 * @throws \Exception When an applicable required field has no stored value.
+	 */
+	public static function validate_order_line_item( $item, $cart_item_key, $values ) {
+		$missing = self::missing_required_cart_field( $values );
+		if ( null !== $missing ) {
+			throw new \Exception( self::required_field_message( $missing ) );
+		}
+
+		return $item;
+	}
+
+	/**
+	 * @param array<string, mixed> $item Source cart or snapshot line.
+	 * @return array<string, mixed>|null
+	 */
+	private static function missing_required_cart_field( array $item ): ?array {
+		if ( function_exists( 'wc_pb_is_bundled_cart_item' ) && wc_pb_is_bundled_cart_item( $item ) ) {
+			return null;
+		}
+
+		$product_id = (int) $item['product_id'];
+		$ppom       = new PPOM_Meta( $product_id );
+		$payload    = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
+
+		return self::missing_required_field( (array) $ppom->fields, $product_id, (int) ( $item['variation_id'] ?? 0 ), $payload );
 	}
 
 	/**
