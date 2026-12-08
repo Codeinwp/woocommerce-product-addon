@@ -358,15 +358,14 @@ final class CartHandler {
 	 * The posted payload remains untrusted and is revalidated and repriced later in
 	 * the cart and checkout lifecycle.
 	 *
-	 * @param array $cart         Cart item data.
-	 * @param int   $product_id   Product ID.
-	 * @param int   $variation_id Selected variation ID, or 0 for simple products.
-	 * @param int   $quantity     Requested quantity.
+	 * @param array<string, mixed> $cart         Cart item data.
+	 * @param int                  $product_id   Product ID.
+	 * @param int                  $variation_id Selected variation ID, or 0 for simple products.
+	 * @param int                  $quantity     Requested quantity.
 	 *
-	 * @return array
+	 * @return array<string, mixed>
 	 *
-	 * @throws \Exception When an add that skipped WooCommerce's validation fails PPOM's,
-	 *                    or a cropped image exceeds its field's size limit.
+	 * @throws \Exception When PPOM validation fails or a cropped image exceeds its field's size limit.
 	 *
 	 * @see ppom_check_validation()
 	 * @see ppom_price_controller()
@@ -402,10 +401,11 @@ final class CartHandler {
 			return $cart;
 		}
 
-		$verified = self::remove_replaced_cart_item();
+		$verified = self::replaced_item_verified_files();
 
 		// ADDED WC BUNDLES COMPATIBILITY
 		if ( $is_bundled ) {
+			self::remove_replaced_cart_item();
 			return $cart;
 		}
 
@@ -415,13 +415,20 @@ final class CartHandler {
 		// PPOM also saving cropped images under this filter.
 		$ppom_posted_fields = apply_filters( 'ppom_add_cart_item_data', $owned_payload, $_POST );
 		$ppom_posted_fields = Helpers::filter_ppom_payload_by_active_variation( (array) $ppom_posted_fields, $product_id, $variation_id );
-		if ( empty( $ppom_posted_fields['fields'] ) ) {
-			return $cart;
-		}
 
 		// The filter above receives raw $_POST and may mutate the payload, so
 		// re-scrub before it is stored: only this visitor's uploads persist.
-		$cart['ppom'] = Handler::retain_owned_uploads( $ppom_posted_fields, (int) $product_id, $verified );
+		$final_payload = Handler::retain_owned_uploads( $ppom_posted_fields, (int) $product_id, $verified );
+		if ( ! ProductHandler::validate_cart_payload( (int) $product_id, (int) $variation_id, $final_payload ) ) {
+			throw new \Exception();
+		}
+
+		self::remove_replaced_cart_item();
+		if ( empty( $final_payload['fields'] ) ) {
+			return $cart;
+		}
+
+		$cart['ppom'] = $final_payload;
 
 		$cart[ Handler::VERIFIED_FILES_KEY ] = Handler::payload_file_names( $cart['ppom'] );
 
