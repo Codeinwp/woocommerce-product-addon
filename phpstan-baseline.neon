@@ -6445,18 +6445,6 @@ parameters:
 			path: src/WooCommerce/Cart/CartHandler.php
 
 		-
-			message: '#^Method PPOM\\WooCommerce\\Cart\\CartHandler\:\:add_cart_item_data\(\) has parameter \$cart with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/WooCommerce/Cart/CartHandler.php
-
-		-
-			message: '#^Method PPOM\\WooCommerce\\Cart\\CartHandler\:\:add_cart_item_data\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/WooCommerce/Cart/CartHandler.php
-
-		-
 			message: '#^Method PPOM\\WooCommerce\\Cart\\CartHandler\:\:add_fixed_fee\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1

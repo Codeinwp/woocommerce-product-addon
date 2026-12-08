@@ -2410,6 +2410,7 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 			'empty map'    => array( array( 'fields' => array() ), false ),
 			'empty value'  => array( array( 'fields' => array( 'engraving' => '' ) ), false ),
 			'empty array'  => array( array( 'fields' => array( 'engraving' => array( '' ) ) ), false ),
+			'foreign row'  => array( array( 'fields' => array( 'engraving' => array( array( 'org' => '..' ) ) ) ), false ),
 			'filled value' => array( array( 'fields' => array( 'engraving' => 'Hello' ) ), true ),
 			'zero value'   => array( array( 'fields' => array( 'engraving' => '0' ) ), true ),
 		);
@@ -2442,9 +2443,10 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	}
 
 	/**
+	 * @dataProvider reordered_required_payloads
 	 * @return void
 	 */
-	public function test_order_again_keeps_required_values_without_posted_fields() {
+	public function test_order_again_requires_restored_values( ?array $restored, bool $accepted ) {
 		$this->initialize_woocommerce_checkout_context();
 		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
 		wp_set_current_user( $customer_id );
@@ -2452,6 +2454,13 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 		$payload    = array( 'fields' => array( 'engraving' => 'Hello' ) );
 		$this->assertNotFalse( $this->add_product_to_real_cart( $product_id, $payload ) );
 		$order = $this->create_order_from_real_cart();
+		foreach ( $order->get_items() as $order_item ) {
+			$order_item->delete_meta_data( '_ppom_fields' );
+			if ( null !== $restored ) {
+				$order_item->add_meta_data( '_ppom_fields', $restored );
+			}
+			$order_item->save();
+		}
 		$order->set_customer_id( $customer_id );
 		$order->set_status( 'completed' );
 		$order->save();
@@ -2463,10 +2472,64 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 		$populate->setAccessible( true );
 		$cart     = $populate->invoke( $session, $order->get_id(), array() );
 
-		$this->assertCount( 1, $cart );
-		$item = current( $cart );
-		$this->assertSame( 'Hello', $item['ppom']['fields']['engraving'] );
-		$this->assertSame( 0, wc_notice_count( 'error' ) );
+		$this->assertCount( $accepted ? 1 : 0, $cart );
+		if ( $accepted ) {
+			$item = current( $cart );
+			$this->assertSame( $restored['fields']['engraving'], $item['ppom']['fields']['engraving'] );
+			$this->assertSame( 0, wc_notice_count( 'error' ) );
+		} else {
+			$this->assertStringContainsString( 'Engraving is a required field', wp_strip_all_tags( wc_print_notices( true ) ) );
+		}
+	}
+
+	/**
+	 * @return array<string, array{0: array<string, mixed>|null, 1: bool}>
+	 */
+	public static function reordered_required_payloads(): array {
+		return array(
+			'absent' => array( null, false ),
+			'fieldless' => array( array(), false ),
+			'empty value' => array( array( 'fields' => array( 'engraving' => '' ) ), false ),
+			'scrubbed value' => array( array( 'fields' => array( 'engraving' => array( array( 'org' => '..' ) ) ) ), false ),
+			'filled value' => array( array( 'fields' => array( 'engraving' => 'Hello' ) ), true ),
+			'zero value' => array( array( 'fields' => array( 'engraving' => '0' ) ), true ),
+		);
+	}
+
+	/**
+	 * @dataProvider emptied_final_payloads
+	 * @return void
+	 */
+	public function test_final_payload_validation_preserves_the_item_being_edited( array $fields ) {
+		$this->initialize_woocommerce_checkout_context();
+		$product_id = $this->create_required_engraving_product();
+		$payload = array( 'fields' => array( 'engraving' => 'Hello' ) );
+		$key = $this->add_product_to_real_cart( $product_id, $payload );
+		$this->assertIsString( $key );
+		$_POST['ppom_cart_key'] = $key;
+		$clear_fields = static function ( $ppom ) use ( $fields ) {
+			$ppom['fields'] = $fields;
+			return $ppom;
+		};
+		add_filter( 'ppom_add_cart_item_data', $clear_fields );
+		try {
+			$this->assertFalse( WC()->cart->add_to_cart( $product_id ) );
+			$this->assertSame( 'Hello', WC()->cart->get_cart_item( $key )['ppom']['fields']['engraving'] );
+			$this->assertSame( 1, WC()->cart->get_cart_contents_count() );
+			$this->assertStringContainsString( 'Engraving is a required field', wp_strip_all_tags( wc_print_notices( true ) ) );
+		} finally {
+			remove_filter( 'ppom_add_cart_item_data', $clear_fields );
+		}
+	}
+
+	/**
+	 * @return array<string, array{array<string, mixed>}>
+	 */
+	public static function emptied_final_payloads(): array {
+		return array(
+			'empty fields' => array( array() ),
+			'foreign row'  => array( array( 'engraving' => array( array( 'org' => '..' ) ) ) ),
+		);
 	}
 
 	/**

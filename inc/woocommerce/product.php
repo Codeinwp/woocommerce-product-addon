@@ -108,12 +108,13 @@ function ppom_woocommerce_hide_express_checkout_on_product_page( $hide, $post ):
 /**
  * Action callback for woocommerce_store_api_validate_add_to_cart.
  *
- * @param WC_Product $product Product or variation being added.
+ * @param WC_Product           $product Product or variation being added.
+ * @param array<string, mixed> $request Store API request with filtered cart item data.
  *
  * @return void
  */
-function ppom_woocommerce_validate_store_api_add_to_cart( WC_Product $product ): void {
-	\PPOM\WooCommerce\Product\ProductHandler::validate_store_api_add_to_cart( $product );
+function ppom_woocommerce_validate_store_api_add_to_cart( WC_Product $product, array $request = array() ): void {
+	\PPOM\WooCommerce\Product\ProductHandler::validate_store_api_add_to_cart( $product, $request );
 }
 
 function ppom_woocommerce_ajax_validate() {

@@ -334,6 +334,7 @@ class Test_Product_Handler extends PPOM_Test_Case {
 			'empty value'  => array( 'fields' => array( 'engraving' => '' ) ),
 			'empty array'  => array( 'fields' => array( 'engraving' => array( '' ) ) ),
 			'forged hide'  => array( 'conditionally_hidden' => 'engraving' ),
+			'foreign row'  => array( 'fields' => array( 'engraving' => array( array( 'org' => '..' ) ) ) ),
 		);
 		foreach ( $payloads as $label => $payload ) {
 			$this->assertSame( 400, $this->store_api_add_item( $product->get_id(), $payload )->get_status(), $label );
