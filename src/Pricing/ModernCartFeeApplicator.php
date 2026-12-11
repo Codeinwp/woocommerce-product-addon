@@ -36,7 +36,7 @@ final class ModernCartFeeApplicator {
 
 			$cart_item_price = floatval( $product->get_price() );
 
-			if ( $matrix_found = ppom_price_has_discount_matrix( $product, $quantity ) ) {
+			if ( $matrix_found = ppom_price_has_discount_matrix( $product, $quantity, (array) $item['ppom'] ) ) {
 
 				$native_product      = wc_get_product( $product_id );
 				$price_tobe_discount = ppom_get_product_price( $native_product ) * $quantity;

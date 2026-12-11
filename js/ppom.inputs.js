@@ -309,10 +309,10 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 
 			case 'image':
 				var img_id = input.data_name;
-				// Image Tooltip
+				// Image Tooltip; checked in the browser, the page HTML may be cached for another device.
 				if (
 					input.show_popup === 'on' &&
-					! ppom_input_vars.is_mobile
+					! window.matchMedia( '(hover: none)' ).matches
 				) {
 					jQuery( '.ppom-zoom-' + img_id ).imageTooltip();
 				}

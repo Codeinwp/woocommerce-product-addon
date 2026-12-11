@@ -32,21 +32,7 @@ final class PriceMatrixCartItemEnricher {
 			return $cart_items;
 		}
 
-		$matrix_found = array();
-		foreach ( $pricematrix_field as $pm ) {
-
-			$pm_dataname = isset( $pm['data_name'] ) ? $pm['data_name'] : '';
-			// var_dump($pm_dataname, ppom_is_field_hidden_by_condition( $pm_dataname ));
-			$conditionally_hidden = $cart_items['ppom']['conditionally_hidden'];
-			if ( ppom_is_field_hidden_by_condition( $pm_dataname, $conditionally_hidden ) ) {
-				continue;
-			}
-
-			$matrix_found = $pm;
-			break;
-		}
-
-		$cart_items['ppom']['price_matrix_found'] = apply_filters( 'ppom_price_marix_found', $matrix_found, $cart_items );
+		$cart_items['ppom']['price_matrix_found'] = Engine::resolve_price_matrix_field( $cart_items );
 
 		return $cart_items;
 	}

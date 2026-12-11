@@ -52,6 +52,14 @@ final class Callbacks {
 		return null;
 	}
 
+	/**
+	 * Save cropped images for the submitted product fields.
+	 *
+	 * @template T
+	 * @param T                    $ppom_fields PPOM field values, returned unchanged.
+	 * @param array<string, mixed> $posted_data Submitted product data.
+	 * @return T
+	 */
 	public static function save_cropped_image( $ppom_fields, $posted_data ) {
 
 		if ( ! isset( $posted_data['ppom_product_id'] ) ) {
@@ -89,6 +97,9 @@ final class Callbacks {
 					$allowed_types = isset( $cropper['file_types'] ) && ! empty( $cropper['file_types'] ) ? sanitize_text_field( $cropper['file_types'] ) : Handler::DEFAULT_CROPPER_FILE_TYPES;
 					$allowed_types = explode( ',', $allowed_types );
 					$dir_path      = Handler::get_dir_path();
+					if ( ! is_string( $dir_path ) ) {
+						continue;
+					}
 					$file_type     = wp_check_filetype_and_ext( $dir_path . $file_name, $file_name );
 
 					if ( ! in_array( $file_type['ext'], $allowed_types, true ) ) {

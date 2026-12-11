@@ -1279,7 +1279,16 @@ final class Helpers {
 	}
 
 
-	public static function convert_options_to_key_val( $options, $meta, $product ) {
+	/**
+	 * Normalize saved options for display or a cart item's pricing context.
+	 *
+	 * @param string|array<array-key, array<string, mixed>> $options Saved options.
+	 * @param array<string, mixed>|string $meta Field definition from get_field_meta_by_dataname().
+	 * @param \WC_Product|false|null $product Product.
+	 * @param array<string, mixed>|null $ppom Cart payload; null preserves catalog behavior.
+	 * @return mixed Filtered options, or the original empty value.
+	 */
+	public static function convert_options_to_key_val( $options, $meta, $product, ?array $ppom = null ) {
 
 		if ( empty( $options ) ) {
 			return $options;
@@ -1342,7 +1351,7 @@ final class Helpers {
 				$product_price = Callbacks::convert_price_back( $product_price );
 
 				// For quantities if default price is set
-				if ( $meta['type'] == 'quantities' ) {
+				if ( $meta_type == 'quantities' ) {
 					$quantities_dp = '';
 					if ( Engine::is_field_has_price( $meta ) ) {
 						$quantities_dp = isset( $meta['default_price'] ) && $meta['default_price'] != '' ? $meta['default_price'] : '';
@@ -1350,11 +1359,11 @@ final class Helpers {
 
 					$option_price = isset( $option['price'] ) && $option['price'] != '' ? $option['price'] : $quantities_dp;
 
-					// When a price matrix is attached, the matrix drives
-					// pricing from the total quantity — quantities own
-					// option prices are ignored everywhere (display, price
-					// table and cart).
-					if ( $product && self::has_field_by_type( self::get_product_id( $product ), 'pricematrix' ) ) {
+					// Only an active matrix replaces the quantities' own prices in the cart.
+					$matrix = null === $ppom
+						? ( $product && self::has_field_by_type( self::get_product_id( $product ), 'pricematrix' ) )
+						: Engine::resolve_price_matrix_field( array( 'data' => $product, 'ppom' => $ppom ) );
+					if ( $matrix ) {
 						$option_price = '';
 					}
 				}
@@ -1956,8 +1965,11 @@ final class Helpers {
 
 		$max_quantity = null;
 		if ( isset( $cart_item['ppom']['ppom_pricematrix'] ) ) {
-			$matrix       = json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
+			$matrix       = (array) json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
 			$last_range   = end( $matrix );
+			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && self::is_field_hidden_in_payload( (string) $last_range->data_name, $cart_item['ppom'] ) ) {
+				return null;
+			}
 			$qty_ranges   = explode( '-', $last_range->raw );
 			$max_quantity = $qty_ranges[1];
 		}
@@ -2020,7 +2032,11 @@ final class Helpers {
 	// Return file size in kb
 	public static function get_filesize_in_kb( $file_name ) {
 
-		$base_dir  = Handler::get_dir_path();
+		$base_dir = Handler::get_dir_path();
+		if ( ! is_string( $base_dir ) ) {
+			return null;
+		}
+
 		$file_path = $base_dir . 'confirmed/' . $file_name;
 
 		if ( file_exists( $file_path ) ) {
@@ -2042,11 +2058,13 @@ final class Helpers {
 		$order_html = '<table>';
 		foreach ( $file_name_array as $file_name ) {
 
-			$file_edit_path = Handler::get_dir_path( 'edits' ) . Handler::file_get_name( $file_name, $item->get_product_id() );
+			$edits_dir      = Handler::get_dir_path( 'edits' );
+			$file_edit_path = is_string( $edits_dir ) ? $edits_dir . Handler::file_get_name( $file_name, $item->get_product_id() ) : '';
 			// Making file thumb download with new path
 			$ppom_file_url = Handler::get_file_download_url( $file_name, $item->get_order_id(), $item->get_product_id() );
 
-			$is_image_file       = Handler::is_file_image( Handler::get_dir_path( 'thumbs' ) . $file_name );
+			$thumbs_dir          = Handler::get_dir_path( 'thumbs' );
+			$is_image_file       = is_string( $thumbs_dir ) && Handler::is_file_image( $thumbs_dir . $file_name );
 			$ppom_file_thumb_url = $is_image_file ? Handler::get_dir_url( true ) . $file_name : PPOM_URL . '/images/file.png';
 			$order_html         .= '<tr><td class="ppom-files-display">';
 			$order_html         .= '<a target="_blank" href="' . esc_url( $ppom_file_url ) . '">';
@@ -2827,7 +2845,7 @@ final class Helpers {
 		$fields_found = array();
 		foreach ( $ppom->fields as $field ) {
 
-			if ( ! isset( $field['type'] ) ) {
+			if ( ! isset( $field['type'] ) || self::is_field_hidden_by_condition( $field['data_name'] ?? '' ) ) {
 				continue;
 			}
 
@@ -2857,13 +2875,14 @@ final class Helpers {
 
 		$confirm_dir = 'confirmed/' . $order_id;
 		$file_name   = Handler::file_get_name( $file_name, $product_id );
+		$dir_path    = Handler::get_dir_path( $confirm_dir );
 
 		$file = '';
 		if ( $thumb ) {
 			$file_url = Handler::get_dir_url() . $confirm_dir . '/' . $file_name;
-			$file     = Handler::is_file_image( Handler::get_dir_path( $confirm_dir ) . $file_name ) ? $file_url : PPOM_URL . '/images/file.png';
-		} else {
-			$file = Handler::get_dir_path( $confirm_dir ) . $file_name;
+			$file     = is_string( $dir_path ) && Handler::is_file_image( $dir_path . $file_name ) ? $file_url : PPOM_URL . '/images/file.png';
+		} elseif ( is_string( $dir_path ) ) {
+			$file = $dir_path . $file_name;
 		}
 
 		return $file;

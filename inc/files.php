@@ -15,7 +15,7 @@ function ppom_files_setup_get_directory( $sub_dir = false ) {
 
 /**
  * @param string|false $sub_dir Subdirectory.
- * @return string|false
+ * @return string|null Null when the directory could not be created.
  */
 function ppom_get_dir_path( $sub_dir = false ) {
 	return \PPOM\Files\Handler::get_dir_path( $sub_dir );

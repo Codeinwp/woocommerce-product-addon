@@ -323,6 +323,10 @@ final class Engine {
 				continue;
 			}
 
+			if ( Helpers::is_field_hidden_in_payload( (string) $data_name, (array) ( $item['ppom'] ?? array() ) ) ) {
+				continue;
+			}
+
 			if ( empty( $value ) ) {
 				continue;
 			}
@@ -432,7 +436,7 @@ final class Engine {
 
 					break;
 				default:
-					$options = isset( $field_meta['options'] ) ? Helpers::convert_options_to_key_val( $field_meta['options'], $field_meta, $product ) : array();
+					$options = isset( $field_meta['options'] ) ? Helpers::convert_options_to_key_val( $field_meta['options'], $field_meta, $product, (array) ( $item['ppom'] ?? array() ) ) : array();
 					break;
 			}
 
@@ -738,7 +742,7 @@ final class Engine {
 						$option            = array();
 						$pricematrix_field = Helpers::has_field_by_type( Helpers::get_product_id( $product ), 'pricematrix' );
 						if ( $pricematrix_field ) {
-							$matrix_found = self::price_matrix_chunk( $product, $pricematrix_field, $product_quantity );
+							$matrix_found = self::price_matrix_chunk( $product, $pricematrix_field, $product_quantity, (array) ( $item['ppom'] ?? array() ) );
 
 							if ( $matrix_found ) {
 								// $option_price = $matrix_found['matrix_price'];
@@ -841,7 +845,7 @@ final class Engine {
 						$option            = array();
 						$pricematrix_field = Helpers::has_field_by_type( Helpers::get_product_id( $product ), 'pricematrix' );
 						if ( $pricematrix_field ) {
-							$matrix_found = self::price_matrix_chunk( $product, $pricematrix_field, $product_quantity );
+							$matrix_found = self::price_matrix_chunk( $product, $pricematrix_field, $product_quantity, (array) ( $item['ppom'] ?? array() ) );
 
 							if ( $matrix_found ) {
 								// $option_price = $matrix_found['matrix_price'];
@@ -855,12 +859,6 @@ final class Engine {
 
 
 				case 'bulkquantity':
-					// THIS SHOULD BE CHECK ON TOP AFTER FOREACH LOOP
-					$conditionally_hidden = isset( $item['ppom']['conditionally_hidden'] ) ? $item['ppom']['conditionally_hidden'] : array();
-					if ( Helpers::is_field_hidden_by_condition( $data_name, $conditionally_hidden ) ) {
-						continue 2;
-					}
-
 					$product_quantity = $value['qty'];
 					$bq_value         = $value['option'];
 					// $option              = null;
@@ -875,7 +873,7 @@ final class Engine {
 					break;
 
 				case 'fixedprice':
-					$fp_found   = self::price_fixedprice_chunk( $product, $options, $product_quantity );
+					$fp_found   = self::price_fixedprice_chunk( $product, $options, $product_quantity, (array) ( $item['ppom'] ?? array() ) );
 					$unit_price = PPOM_FPP()->get_unit_price( $fp_found, $field_meta );
 					if ( $unit_price ) {
 						$field_prices[] = self::generate_field_price( $unit_price, $field_meta, $charge, $fp_found, 1 );
@@ -1139,14 +1137,21 @@ final class Engine {
 		return (float) wc_format_decimal( $value );
 	}
 
-	// Get total quantities
-	public static function price_get_total_quantities( $ppom_fields_post, $product_id ) {
+	/**
+	 * Counts selected quantities from fields visible in the supplied payload.
+	 *
+	 * @param array<string, mixed> $ppom_fields_post Posted field values.
+	 * @param int                 $product_id       Product ID.
+	 * @param array<string, mixed> $ppom             PPOM payload with visibility.
+	 * @return int
+	 */
+	public static function price_get_total_quantities( $ppom_fields_post, $product_id, array $ppom = array() ) {
 
 		$total_quantities = 0;
 
 		foreach ( $ppom_fields_post as $data_name => $value ) {
 
-			if ( $data_name == 'id' ) {
+			if ( $data_name == 'id' || Helpers::is_field_hidden_in_payload( (string) $data_name, $ppom ) ) {
 				continue;
 			}
 
@@ -1416,8 +1421,16 @@ final class Engine {
 		return $price_info;
 	}
 
-	// If price set by pricematrix in cart return matrix
-	public static function price_matrix_chunk( $product, $pricematrix_fields, $product_quantity ) {
+	/**
+	 * Resolves the first visible price matrix at the selected quantity.
+	 *
+	 * @param \WC_Product|false|null    $product          Product being priced.
+	 * @param array<array<string, mixed>> $pricematrix_fields Saved matrix fields.
+	 * @param float|int|string           $product_quantity Cart quantity.
+	 * @param array<string, mixed>|null  $ppom             Cart visibility, or null for request context.
+	 * @return array<string, mixed>|string
+	 */
+	public static function price_matrix_chunk( $product, $pricematrix_fields, $product_quantity, ?array $ppom = null ) {
 
 		$matrix_found = array();
 		$pm_applied   = array();
@@ -1428,9 +1441,11 @@ final class Engine {
 			foreach ( $pricematrix_fields as $pm ) {
 
 				$pm_dataname = isset( $pm['data_name'] ) ? $pm['data_name'] : '';
-				// var_dump($pm_dataname, Helpers::is_field_hidden_by_condition( $pm_dataname ));
 
-				if ( Helpers::is_field_hidden_by_condition( $pm_dataname ) ) {
+				$is_hidden = null === $ppom
+					? Helpers::is_field_hidden_by_condition( $pm_dataname )
+					: Helpers::is_field_hidden_in_payload( (string) $pm_dataname, $ppom );
+				if ( $is_hidden ) {
 					continue;
 				}
 
@@ -1501,8 +1516,16 @@ final class Engine {
 	}
 
 
-	// If Bulkquantity add-on is used, get it's chunk
-	public static function price_fixedprice_chunk( $product, $fixedprice_options, $product_quantity ) {
+	/**
+	 * Resolves a fixed-price package using cart visibility when supplied.
+	 *
+	 * @param \WC_Product|false|null      $product            Product being priced.
+	 * @param array<array<string, mixed>> $fixedprice_options  Saved package options.
+	 * @param float|int|string           $product_quantity   Package quantity.
+	 * @param array<string, mixed>|null  $ppom               Cart visibility, or null for request context.
+	 * @return array<string, mixed>
+	 */
+	public static function price_fixedprice_chunk( $product, $fixedprice_options, $product_quantity, ?array $ppom = null ) {
 
 		$fixedprice_found = array();
 
@@ -1511,7 +1534,10 @@ final class Engine {
 			foreach ( $fixedprice_options as $fp ) {
 
 				$fp_dataname = isset( $fp['data_name'] ) ? $fp['data_name'] : '';
-				if ( Helpers::is_field_hidden_by_condition( $fp_dataname ) ) {
+				$is_hidden = null === $ppom
+					? Helpers::is_field_hidden_by_condition( $fp_dataname )
+					: Helpers::is_field_hidden_in_payload( (string) $fp_dataname, $ppom );
+				if ( $is_hidden ) {
 					continue;
 				}
 
@@ -1559,7 +1585,7 @@ final class Engine {
 			// This is not product price, it will be price in cart item
 			$cart_item_price = floatval( $product->get_price() );
 
-			if ( $matrix_found = self::price_has_discount_matrix( $product, $quantity ) ) {
+			if ( $matrix_found = self::price_has_discount_matrix( $product, $quantity, (array) $item['ppom'] ) ) {
 
 				// $price_tobe_discount = $cart_item_price * $quantity; NOTE: This has to be check
 				$native_product      = wc_get_product( $product_id );
@@ -1672,13 +1698,9 @@ final class Engine {
 		$pricematrix_field = Helpers::has_field_by_type( $product_id, 'pricematrix' );
 
 		if ( $pricematrix_field ) {
-			$conditionally_hidden = isset( $cart_item['ppom']['conditionally_hidden'] )
-				? $cart_item['ppom']['conditionally_hidden']
-				: '';
-
 			foreach ( $pricematrix_field as $pm ) {
 				$pm_dataname = isset( $pm['data_name'] ) ? $pm['data_name'] : '';
-				if ( Helpers::is_field_hidden_by_condition( $pm_dataname, $conditionally_hidden ) ) {
+				if ( Helpers::is_field_hidden_in_payload( (string) $pm_dataname, (array) ( $cart_item['ppom'] ?? array() ) ) ) {
 					continue;
 				}
 
@@ -1828,16 +1850,22 @@ final class Engine {
 		return apply_filters( 'ppom_field_has_price', $has_price, $meta );
 	}
 
-	// Check if product has discount price matrix
-	// Return percent
-	public static function price_has_discount_matrix( $product, $quantity ) {
+	/**
+	 * Resolves a visible discount matrix for a product.
+	 *
+	 * @param \WC_Product              $product  Product being priced.
+	 * @param float|int|string          $quantity Cart quantity.
+	 * @param array<string, mixed>|null $ppom     Cart visibility, or null for request context.
+	 * @return array<string, mixed>|false
+	 */
+	public static function price_has_discount_matrix( $product, $quantity, ?array $ppom = null ) {
 
 		$pricematrix_field = Helpers::has_field_by_type( Helpers::get_product_id( $product ), 'pricematrix' );
 		if ( ! $pricematrix_field ) {
 			return false;
 		}
 
-		$matrix_found = self::price_matrix_chunk( $product, $pricematrix_field, $quantity );
+		$matrix_found = self::price_matrix_chunk( $product, $pricematrix_field, $quantity, $ppom );
 		// ppom_pa($matrix_found);
 
 		if ( ! isset( $matrix_found['discount'] ) ) {

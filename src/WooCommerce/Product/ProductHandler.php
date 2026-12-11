@@ -314,18 +314,17 @@ final class ProductHandler {
 	/**
 	 * Rejects Store API adds that leave a required PPOM field empty.
 	 *
-	 * The add-to-cart validation treats a request without posted fields as
-	 * having nothing to check. Here missing fields count as empty, and a
-	 * conditional field counts as shown unless the posted form says it is
-	 * hidden, since its visibility cannot be worked out without the form.
+	 * Checks filtered cart data, including upload scrubbing. Missing fields count
+	 * as empty; conditional fields use the hidden list carried by that payload.
 	 *
-	 * @param WC_Product $product Product or variation being added.
+	 * @param WC_Product           $product Product or variation being added.
+	 * @param array<string, mixed> $request Store API request with the filtered cart item data.
 	 *
 	 * @return void
 	 *
 	 * @throws RouteException When a required field is empty.
 	 */
-	public static function validate_store_api_add_to_cart( WC_Product $product ): void {
+	public static function validate_store_api_add_to_cart( WC_Product $product, array $request = array() ): void {
 
 		$product_id   = (int) Helpers::get_product_id( $product );
 		$variation_id = $product->is_type( 'variation' ) ? $product->get_id() : 0;
@@ -334,20 +333,23 @@ final class ProductHandler {
 			return;
 		}
 
-		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id );
+		$payload = isset( $request['cart_item_data'] )
+			? (array) ( $request['cart_item_data']['ppom'] ?? array() )
+			: (array) wp_unslash( $_POST['ppom'] ?? array() );
+		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id, $payload );
 		if ( null !== $missing ) {
 			throw new RouteException( 'ppom_required_field', self::required_field_message( $missing ), 400 );
 		}
 	}
 
 	/**
-	 * Validates PPOM fields when the add skipped WooCommerce's add-to-cart validation.
+	 * Checks required values on cart adds and validates adds that skipped the filter.
 	 *
 	 * PayPal Payments' buttons copy the product form into $_POST and call
 	 * WC_Cart::add_to_cart() directly. An add that follows a passed validation
-	 * of the same product (form submit) uses up that result; adds made from
-	 * inside the filter keep the outer result. Store API adds are neither
-	 * recorded nor checked here; validate_store_api_add_to_cart() checks them.
+	 * of the same product (form submit) uses up that result after checking required
+	 * values; adds made from inside the filter keep the outer result. Store API
+	 * adds are neither recorded nor checked here; validate_store_api_add_to_cart() checks them.
 	 * PayPal's price simulations run on a half-filled form and are skipped; the
 	 * add made on button click is checked.
 	 *
@@ -360,14 +362,12 @@ final class ProductHandler {
 	public static function validate_unvalidated_add( int $product_id, int $quantity, int $variation_id ): bool {
 
 		// The Store API filters item data before validating, and checks the add itself.
-		if ( self::$dispatching_store_api || doing_filter( 'woocommerce_add_to_cart_validation' ) || apply_filters( 'woocommerce_paypal_payments_is_simulating_cart', false ) ) {
+		if ( self::defers_add_validation() ) {
 			return true;
 		}
 
-		if ( isset( self::$validated_adds[ $product_id ] ) ) {
-			unset( self::$validated_adds[ $product_id ] );
-			return true;
-		}
+		$was_validated = isset( self::$validated_adds[ $product_id ] );
+		unset( self::$validated_adds[ $product_id ] );
 
 		$ppom = new PPOM_Meta( $product_id );
 		if ( ! $ppom->fields ) {
@@ -375,10 +375,14 @@ final class ProductHandler {
 		}
 
 		// check_validation() passes a payload with no fields, so required values are checked first.
-		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id );
+		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id, (array) wp_unslash( $_POST['ppom'] ?? array() ) );
 		if ( null !== $missing ) {
 			Helpers::wc_add_notice( self::required_field_message( $missing ) );
 			return false;
+		}
+
+		if ( $was_validated ) {
+			return true;
 		}
 
 		$passed = self::validate_product( true, $product_id, $quantity, $variation_id );
@@ -456,23 +460,143 @@ final class ProductHandler {
 	}
 
 	/**
-	 * The first required field that applies to the selection and has no posted value.
+	 * Whether another operation owns validation of this temporary or nested add.
 	 *
-	 * Absent `ppom[fields]` counts as empty. The posted hidden list is honoured
+	 * @return bool
+	 */
+	private static function defers_add_validation(): bool {
+		return self::$dispatching_store_api || doing_filter( 'woocommerce_add_to_cart_validation' ) || apply_filters( 'woocommerce_paypal_payments_is_simulating_cart', false );
+	}
+
+	/**
+	 * Validates the final payload of an add handled by WC_Cart::add_to_cart().
+	 *
+	 * Store API validates after filtering item data. Nested adds and PayPal
+	 * simulations leave validation to the enclosing operation.
+	 *
+	 * @param int                  $product_id   Product being added.
+	 * @param int                  $variation_id Selected variation, or 0.
+	 * @param array<string, mixed> $payload      Final PPOM payload.
+	 *
+	 * @return bool
+	 */
+	public static function validate_cart_payload( int $product_id, int $variation_id, array $payload ): bool {
+		if ( self::defers_add_validation() ) {
+			return true;
+		}
+
+		return self::validate_required_payload( $product_id, $variation_id, $payload );
+	}
+
+	/**
+	 * Checks the required values in the payload that will be stored on a cart line.
+	 *
+	 * @param int                  $product_id   Product being added.
+	 * @param int                  $variation_id Selected variation, or 0.
+	 * @param array<string, mixed> $payload      Final PPOM payload.
+	 *
+	 * @return bool
+	 */
+	private static function validate_required_payload( int $product_id, int $variation_id, array $payload ): bool {
+		$ppom    = new PPOM_Meta( $product_id );
+		$missing = self::missing_required_field( (array) $ppom->fields, $product_id, $variation_id, $payload );
+		if ( null === $missing ) {
+			return true;
+		}
+
+		Helpers::wc_add_notice( self::required_field_message( $missing ) );
+		return false;
+	}
+
+	/**
+	 * Checks stored required values before checkout, including restored cart lines.
+	 *
+	 * @return void
+	 */
+	public static function validate_cart_items(): void {
+		foreach ( WC()->cart->get_cart() as $item ) {
+			$missing = self::missing_required_cart_field( $item );
+			if ( null !== $missing ) {
+				Helpers::wc_add_notice( self::required_field_message( $missing ) );
+			}
+		}
+	}
+
+	/**
+	 * Rejects incomplete cart lines before order builders attach them to an order.
+	 *
+	 * @param \WC_Order_Item_Product $item          Order item being built.
+	 * @param string                 $cart_item_key Source cart line key.
+	 * @param array<string, mixed>    $values        Source cart or snapshot line.
+	 * @return \WC_Order_Item_Product
+	 * @throws \Exception When an applicable required field has no stored value.
+	 */
+	public static function validate_order_line_item( $item, $cart_item_key, $values ) {
+		$missing = self::missing_required_cart_field( $values );
+		if ( null !== $missing ) {
+			throw new \Exception( self::required_field_message( $missing ) );
+		}
+
+		return $item;
+	}
+
+	/**
+	 * @param array<string, mixed> $item Source cart or snapshot line.
+	 * @return array<string, mixed>|null
+	 */
+	private static function missing_required_cart_field( array $item ): ?array {
+		if ( function_exists( 'wc_pb_is_bundled_cart_item' ) && wc_pb_is_bundled_cart_item( $item ) ) {
+			return null;
+		}
+
+		$product_id = (int) $item['product_id'];
+		$ppom       = new PPOM_Meta( $product_id );
+		$payload    = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
+
+		return self::missing_required_field( (array) $ppom->fields, $product_id, (int) ( $item['variation_id'] ?? 0 ), $payload );
+	}
+
+	/**
+	 * Order Again passes restored cart data as the sixth validation argument.
+	 *
+	 * @param bool                      $passed         Earlier validation result.
+	 * @param int                       $product_id     Product being reordered.
+	 * @param int                       $quantity       Requested quantity.
+	 * @param int                       $variation_id   Selected variation, or 0.
+	 * @param array<string, string>     $variations     Variation attributes.
+	 * @param array<string, mixed>|null $cart_item_data Restored data, absent on form adds.
+	 *
+	 * @return bool
+	 */
+	public static function validate_reordered_cart_item( $passed, $product_id, $quantity, $variation_id = 0, $variations = array(), $cart_item_data = null ): bool {
+		if ( ! $passed || null === $cart_item_data || self::$dispatching_store_api ) {
+			return (bool) $passed;
+		}
+
+		$payload = isset( $cart_item_data['ppom'] ) && is_array( $cart_item_data['ppom'] ) ? $cart_item_data['ppom'] : array();
+
+		return self::validate_required_payload( (int) $product_id, (int) $variation_id, $payload );
+	}
+
+	/**
+	 * The first applicable required field without a value in the given payload.
+	 *
+	 * Absent `ppom[fields]` counts as empty. The payload's hidden list is honoured
 	 * only for fields with conditions; conditions are evaluated in the browser.
 	 *
 	 * @param array<array-key, mixed> $fields       Saved field definitions.
 	 * @param int                     $product_id   Product being added.
 	 * @param int                     $variation_id Selected variation, or 0.
+	 * @param array<string, mixed>    $payload      PPOM payload.
 	 *
 	 * @return array<string, mixed>|null
 	 */
-	private static function missing_required_field( array $fields, int $product_id, int $variation_id ): ?array {
+	private static function missing_required_field( array $fields, int $product_id, int $variation_id, array $payload ): ?array {
 
-		$posted = isset( $_POST['ppom']['fields'] ) && is_array( $_POST['ppom']['fields'] ) ? wp_unslash( $_POST['ppom']['fields'] ) : array();
+		$posted = isset( $payload['fields'] ) && is_array( $payload['fields'] ) ? $payload['fields'] : array();
 
 		foreach ( $fields as $field ) {
-			if ( self::is_required_field_missing( $field, $posted, $product_id, $variation_id ) ) {
+			if ( self::is_required_field_missing( $field, $posted, $product_id, $variation_id, $payload ) ) {
 				return $field;
 			}
 		}
@@ -487,12 +611,13 @@ final class ProductHandler {
 	 * @param array<string, mixed> $posted       Posted `ppom[fields]`, or empty.
 	 * @param int                  $product_id   Product being added.
 	 * @param int                  $variation_id Selected variation, or 0.
+	 * @param array<string, mixed> $payload      PPOM payload.
 	 *
 	 * @return bool
 	 *
 	 * @phpstan-assert-if-true array<string, mixed> $field
 	 */
-	private static function is_required_field_missing( $field, array $posted, int $product_id, int $variation_id ): bool {
+	private static function is_required_field_missing( $field, array $posted, int $product_id, int $variation_id, array $payload ): bool {
 
 		$is_conditional = isset( $field['logic'] ) && 'on' === $field['logic'];
 
@@ -500,7 +625,7 @@ final class ProductHandler {
 			&& ! empty( $field['data_name'] )
 			&& isset( $field['required'] ) && 'on' === $field['required']
 			&& self::field_applies_to_selection( $field, $product_id, $variation_id )
-			&& ! ( $is_conditional && Helpers::is_field_hidden_by_condition( sanitize_key( $field['data_name'] ) ) )
+			&& ! ( $is_conditional && Helpers::is_field_hidden_in_payload( sanitize_key( $field['data_name'] ), $payload ) )
 			&& ! Helpers::has_posted_field_value( $posted, $field );
 	}
 
