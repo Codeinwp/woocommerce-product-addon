@@ -1,6 +1,6 @@
 === PPOM - Product Addons & Custom Fields for WooCommerce ===
 Contributors: themeisle
-Tags: product addons, woocommerce product addons, woocommerce product options, custom fields, variable products
+Tags: product addons, extra product options, woocommerce product options, custom fields, variable products
 Requires at least: 6.2
 Tested up to: 7.2
 Stable tag: 34.0.15
@@ -27,6 +27,8 @@ Are you a WooCommerce store owner looking to offer personalized products? PPOM (
 - **Increase Sales Potential**: With dynamic pricing adjustments and enticing customization options, you empower customers to get exactly what they want, increasing both satisfaction and sales.
 
 - **Simple Setup**: Get woo custom fields running on any product page in minutes, no coding required.
+
+- **Conditional Logic**: Show extra fields only when a customer's earlier choice needs them, so product pages stay short.
 
 Increase sales and customer satisfaction by offering tailored product options and add-ons. PPOM is built for WooCommerce stores that need unique, customizable products.
 
@@ -93,6 +95,8 @@ Set up conditional fields, dynamic pricing, and validation rules on any product 
 [youtube https://www.youtube.com/watch?v=wGQBOzyMF4U]
 
 ## PPOM PRO Inputs:
+
+PPOM PRO adds 30+ extra product options, including a color picker, image dropdowns, image options, file uploads and a price matrix.
 
 💎 **Audio/Video**: Allow customers to select audio/video from predefined audios/videos by admin. [View Demo](https://demo-ppom-lite.vertisite.cloud/product/demo-for-video-music/)
 
