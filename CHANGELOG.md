@@ -1,3 +1,15 @@
+##### [Version 34.0.16](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.15...v34.0.16) (2026-12-11)
+
+- Fixed unused-image cleanup crashing when no directory was opened
+- Fixed Cyrillic product tags and categories disappearing after saving field groups
+- Fixed hidden conditional options still adding charges to cart totals
+- Fixed legacy price mode charging edited prices instead of saved prices
+- Fixed image hover previews on cached product pages
+- Fixed large image previews loading before hover
+- Fixed products with required options adding without selections
+- Fixed checkbox default options not ticked on WordPress 7.2
+- Updated dependencies
+
 ##### [Version 34.0.15](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.14...v34.0.15) (2026-11-26)
 
 - Enhanced security
