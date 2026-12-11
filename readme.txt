@@ -3,7 +3,7 @@ Contributors: themeisle
 Tags: product addons, extra product options, woocommerce product options, custom fields, variable products
 Requires at least: 6.2
 Tested up to: 7.2
-Stable tag: 34.0.15
+Stable tag: 34.0.16
 License: GPLv2
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Requires PHP: 7.2
@@ -263,9 +263,16 @@ Please follow the reporting protocols outlined on our [Security Page](https://th
 
 == Changelog ==
 
-##### [Version 34.0.15](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.14...v34.0.15) (2026-11-26)
+##### [Version 34.0.16](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.15...v34.0.16) (2026-12-11)
 
-- Enhanced security
+- Fixed unused-image cleanup crashing when no directory was opened
+- Fixed Cyrillic product tags and categories disappearing after saving field groups
+- Fixed hidden conditional options still adding charges to cart totals
+- Fixed legacy price mode charging edited prices instead of saved prices
+- Fixed image hover previews on cached product pages
+- Fixed large image previews loading before hover
+- Fixed products with required options adding without selections
+- Fixed checkbox default options not ticked on WordPress 7.2
 - Updated dependencies
 
 
