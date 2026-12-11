@@ -846,7 +846,9 @@ function ppom_set_default_option( field_id, $scope ) {
 					product_id + '-' + field.data_name + '-' + options.id;
 
 				// Imported metas can lack the `checked` key entirely.
-				const default_checked = ( field.checked || '' ).split( '\r\n' );
+				const default_checked = ( field.checked || '' ).split(
+					/\r?\n/
+				);
 				if ( jQuery.inArray( options.option, default_checked ) > -1 ) {
 					$scope.find( '#' + opt_id ).prop( 'checked', true );
 				}
