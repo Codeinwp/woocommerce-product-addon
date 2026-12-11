@@ -358,15 +358,14 @@ final class CartHandler {
 	 * The posted payload remains untrusted and is revalidated and repriced later in
 	 * the cart and checkout lifecycle.
 	 *
-	 * @param array $cart         Cart item data.
-	 * @param int   $product_id   Product ID.
-	 * @param int   $variation_id Selected variation ID, or 0 for simple products.
-	 * @param int   $quantity     Requested quantity.
+	 * @param array<string, mixed> $cart         Cart item data.
+	 * @param int                  $product_id   Product ID.
+	 * @param int                  $variation_id Selected variation ID, or 0 for simple products.
+	 * @param int                  $quantity     Requested quantity.
 	 *
-	 * @return array
+	 * @return array<string, mixed>
 	 *
-	 * @throws \Exception When an add that skipped WooCommerce's validation fails PPOM's,
-	 *                    or a cropped image exceeds its field's size limit.
+	 * @throws \Exception When PPOM validation fails or a cropped image exceeds its field's size limit.
 	 *
 	 * @see ppom_check_validation()
 	 * @see ppom_price_controller()
@@ -402,10 +401,11 @@ final class CartHandler {
 			return $cart;
 		}
 
-		$verified = self::remove_replaced_cart_item();
+		$verified = self::replaced_item_verified_files();
 
 		// ADDED WC BUNDLES COMPATIBILITY
 		if ( $is_bundled ) {
+			self::remove_replaced_cart_item();
 			return $cart;
 		}
 
@@ -415,13 +415,20 @@ final class CartHandler {
 		// PPOM also saving cropped images under this filter.
 		$ppom_posted_fields = apply_filters( 'ppom_add_cart_item_data', $owned_payload, $_POST );
 		$ppom_posted_fields = Helpers::filter_ppom_payload_by_active_variation( (array) $ppom_posted_fields, $product_id, $variation_id );
-		if ( empty( $ppom_posted_fields['fields'] ) ) {
-			return $cart;
-		}
 
 		// The filter above receives raw $_POST and may mutate the payload, so
 		// re-scrub before it is stored: only this visitor's uploads persist.
-		$cart['ppom'] = Handler::retain_owned_uploads( $ppom_posted_fields, (int) $product_id, $verified );
+		$final_payload = Handler::retain_owned_uploads( $ppom_posted_fields, (int) $product_id, $verified );
+		if ( ! ProductHandler::validate_cart_payload( (int) $product_id, (int) $variation_id, $final_payload ) ) {
+			throw new \Exception();
+		}
+
+		self::remove_replaced_cart_item();
+		if ( empty( $final_payload['fields'] ) ) {
+			return $cart;
+		}
+
+		$cart['ppom'] = $final_payload;
 
 		$cart[ Handler::VERIFIED_FILES_KEY ] = Handler::payload_file_names( $cart['ppom'] );
 
@@ -864,7 +871,7 @@ final class CartHandler {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, (array) $cart_item['ppom'] );
 
 		// var_dump(!$ppom_quantitiles_allow_update_cart);
 		// If no quantity updated then return default
@@ -988,7 +995,7 @@ final class CartHandler {
 				continue;
 			}
 
-			foreach ( self::legacy_field_rows( $field_meta, $value, $line_product ) as $row ) {
+			foreach ( self::legacy_field_rows( $field_meta, $value, $line_product, $ppom ) as $row ) {
 				$row['product_title'] = $product_title;
 				$rows[]               = $row;
 			}
@@ -1009,6 +1016,9 @@ final class CartHandler {
 		$rows   = array();
 
 		foreach ( is_array( $posted ) ? $posted : array() as $row ) {
+			if ( is_array( $row ) && isset( $row['data_name'] ) && is_scalar( $row['data_name'] ) && Helpers::is_field_hidden_in_payload( (string) $row['data_name'], $ppom ) ) {
+				continue;
+			}
 			if ( is_array( $row ) && isset( $row['apply'] ) && ! in_array( $row['apply'], self::LEGACY_PRICED_APPLIES, true ) ) {
 				$rows[] = $row;
 			}
@@ -1023,19 +1033,20 @@ final class CartHandler {
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 * @param mixed                $value      Submitted value of the field.
 	 * @param \WC_Product          $product    Product the line is priced from.
+	 * @param array<string, mixed> $ppom Cart item visibility payload.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private static function legacy_field_rows( array $field_meta, $value, \WC_Product $product ): array {
+	private static function legacy_field_rows( array $field_meta, $value, \WC_Product $product, array $ppom ): array {
 		switch ( isset( $field_meta['type'] ) ? $field_meta['type'] : '' ) {
 			case 'quantities':
-				return self::legacy_quantities_rows( $field_meta, $value, $product );
+				return self::legacy_quantities_rows( $field_meta, $value, $product, $ppom );
 			case 'selectqty':
 				return self::legacy_selectqty_rows( $field_meta, $value, $product );
 			case 'vqmatrix':
-				return self::legacy_vqmatrix_rows( $field_meta, $value, $product );
+				return self::legacy_vqmatrix_rows( $field_meta, $value, $product, $ppom );
 			case 'qtypack':
-				return self::legacy_qtypack_rows( $field_meta, $value, $product );
+				return self::legacy_qtypack_rows( $field_meta, $value, $product, $ppom );
 			case 'bulkquantity':
 				return self::legacy_bulkquantity_rows( $field_meta, $value, $product );
 			default:
@@ -1238,13 +1249,14 @@ final class CartHandler {
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 * @param mixed                $value      Submitted quantities keyed by option label.
 	 * @param \WC_Product          $product    Product the line is priced from.
+	 * @param array<string, mixed> $ppom Cart item visibility payload.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private static function legacy_quantities_rows( array $field_meta, $value, \WC_Product $product ): array {
+	private static function legacy_quantities_rows( array $field_meta, $value, \WC_Product $product, array $ppom ): array {
 		$rows = array();
 
-		foreach ( self::converted_options( $field_meta, $product ) as $option ) {
+		foreach ( self::converted_options( $field_meta, $product, $ppom ) as $option ) {
 			$label  = (string) $option['raw'];
 			$rows[] = array(
 				'apply'         => 'quantities',
@@ -1298,16 +1310,17 @@ final class CartHandler {
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 * @param mixed                $value      Submitted quantities keyed by `<priced>-<simple>` option ids.
 	 * @param \WC_Product          $product    Product the line is priced from.
+	 * @param array<string, mixed> $ppom Cart item visibility payload.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private static function legacy_vqmatrix_rows( array $field_meta, $value, \WC_Product $product ): array {
+	private static function legacy_vqmatrix_rows( array $field_meta, $value, \WC_Product $product, array $ppom ): array {
 		$priced_options = isset( $field_meta['options'] ) && is_array( $field_meta['options'] ) ? $field_meta['options'] : array();
 		$simple_options = isset( $field_meta['row_options'] ) && is_array( $field_meta['row_options'] ) ? $field_meta['row_options'] : array();
 		$rows           = array();
 
 		foreach ( $priced_options as $priced ) {
-			$price = self::option_or_default_price( $priced, $field_meta, $product );
+			$price = self::option_or_default_price( $priced, $field_meta, $product, $ppom );
 
 			foreach ( $simple_options as $simple ) {
 				$key    = ucfirst( self::trimmed_option_id( $priced ) ) . '-' . ucfirst( self::trimmed_option_id( $simple ) );
@@ -1331,10 +1344,11 @@ final class CartHandler {
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 * @param mixed                $value      Submitted quantities keyed by option label.
 	 * @param \WC_Product          $product    Product the line is priced from.
+	 * @param array<string, mixed> $ppom Cart item visibility payload.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private static function legacy_qtypack_rows( array $field_meta, $value, \WC_Product $product ): array {
+	private static function legacy_qtypack_rows( array $field_meta, $value, \WC_Product $product, array $ppom ): array {
 		$options = isset( $field_meta['options'] ) && is_array( $field_meta['options'] ) ? $field_meta['options'] : array();
 		$total   = 0.0;
 
@@ -1343,7 +1357,7 @@ final class CartHandler {
 				continue;
 			}
 
-			$price  = self::option_or_default_price( $option, $field_meta, $product );
+			$price  = self::option_or_default_price( $option, $field_meta, $product, $ppom );
 			$total += self::submitted_quantity( $value, trim( (string) $option['option'] ) ) * (float) Helpers::saved_option_amount( $price, $product, true );
 		}
 
@@ -1450,11 +1464,12 @@ final class CartHandler {
 	 *
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 * @param \WC_Product          $product    Product the line is priced from.
+	 * @param array<string, mixed> $ppom Cart item visibility payload.
 	 *
 	 * @return array<string, array<string, mixed>>
 	 */
-	private static function converted_options( array $field_meta, \WC_Product $product ): array {
-		$options   = Helpers::convert_options_to_key_val( isset( $field_meta['options'] ) ? $field_meta['options'] : array(), $field_meta, $product );
+	private static function converted_options( array $field_meta, \WC_Product $product, array $ppom = array() ): array {
+		$options   = Helpers::convert_options_to_key_val( isset( $field_meta['options'] ) ? $field_meta['options'] : array(), $field_meta, $product, $ppom );
 		$converted = array();
 
 		foreach ( is_array( $options ) ? $options : array() as $key => $option ) {
@@ -1483,20 +1498,21 @@ final class CartHandler {
 	/**
 	 * Saved option price, or the field's default price when the option has none.
 	 *
-	 * Price matrix products ignore the default price, as the product page does.
+	 * A visible price matrix replaces the field's default price.
 	 *
 	 * @param mixed                $option     Saved option row.
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 * @param \WC_Product          $product    Product the line is priced from.
+	 * @param array<string, mixed> $ppom Cart item visibility payload.
 	 *
 	 * @return string
 	 */
-	private static function option_or_default_price( $option, array $field_meta, \WC_Product $product ): string {
+	private static function option_or_default_price( $option, array $field_meta, \WC_Product $product, array $ppom ): string {
 		if ( is_array( $option ) && isset( $option['price'] ) && is_scalar( $option['price'] ) && '' !== (string) $option['price'] ) {
 			return (string) $option['price'];
 		}
 
-		if ( empty( $field_meta['default_price'] ) || ! is_scalar( $field_meta['default_price'] ) || Helpers::has_field_by_type( Helpers::get_product_id( $product ), 'pricematrix' ) ) {
+		if ( empty( $field_meta['default_price'] ) || ! is_scalar( $field_meta['default_price'] ) || Engine::resolve_price_matrix_field( array( 'data' => $product, 'ppom' => $ppom ) ) ) {
 			return '';
 		}
 
@@ -2040,7 +2056,7 @@ final class CartHandler {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, (array) $cart_item['ppom'] );
 
 		// If no quantity updated then return default
 		if ( $ppom_has_quantities > 0 ) {
@@ -2061,13 +2077,14 @@ final class CartHandler {
 			return $quantity;
 		}
 
+		$ppom_payload     = $ppom_fields_post;
 		$ppom_fields_post = $ppom_fields_post['fields'];
 
 		if ( Helpers::is_cart_quantity_updatable( $product_id ) ) {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, $ppom_payload );
 
 		if ( $ppom_has_quantities > 0 ) {
 			$quantity = '<strong class="product-quantity">' . sprintf( '&times; %s', $ppom_has_quantities ) . '</strong>';
@@ -2087,16 +2104,17 @@ final class CartHandler {
 			return $quantity;
 		}
 
+		$ppom_payload     = $ppom_fields_post;
 		$ppom_fields_post = $ppom_fields_post['fields'];
 
 		if ( Helpers::is_cart_quantity_updatable( $product_id ) ) {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, $ppom_payload );
 
 		if ( $ppom_has_quantities > 0 ) {
-			$quantity = '<strong class="product-quantity">' . esc_html( $ppom_has_quantities ) . '</strong>';
+			$quantity = '<strong class="product-quantity">' . esc_html( (string) $ppom_has_quantities ) . '</strong>';
 		}
 
 		return $quantity;
@@ -2113,13 +2131,14 @@ final class CartHandler {
 			return $quantity;
 		}
 
+		$ppom_payload     = $ppom_fields_post;
 		$ppom_fields_post = $ppom_fields_post['fields'];
 
 		if ( Helpers::is_cart_quantity_updatable( $product_id ) ) {
 			return $quantity;
 		}
 
-		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id );
+		$ppom_has_quantities = Engine::price_get_total_quantities( $ppom_fields_post, $product_id, $ppom_payload );
 
 		if ( $ppom_has_quantities > 0 ) {
 			$quantity = $ppom_has_quantities;

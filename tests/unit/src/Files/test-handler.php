@@ -9,11 +9,237 @@ require_once dirname( __DIR__, 2 ) . '/class-ppom-test-case.php';
 
 use PPOM\Files\Handler;
 use PPOM\Files\UploadErrors;
+use PPOM\Hooks\Callbacks;
+use PPOM\Support\Helpers;
+use PPOM\WooCommerce\Order\OrderHandler;
 
 /**
  * @covers \PPOM\Files\Handler
  */
 class Test_Files_Handler extends PPOM_Test_Case {
+
+	private const PNG_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+	private function with_blocked_upload_directory( string $blocked, callable $check ): void {
+		$root = get_temp_dir() . 'ppom-paths-' . wp_generate_password( 12, false ) . '/';
+		$pool = $root . PPOM_UPLOAD_DIR_NAME . '/';
+		wp_mkdir_p( $pool );
+		file_put_contents( $pool . $blocked, 'not a directory' );
+		$filter = static function ( $uploads ) use ( $root ) {
+			$uploads['basedir'] = $root;
+			return $uploads;
+		};
+		$cwd = getcwd();
+		add_filter( 'upload_dir', $filter );
+		chdir( $root );
+
+		try {
+			$this->assertNull( Handler::get_dir_path( 'thumbs' === $blocked ? false : $blocked ) );
+			$check( $pool, $root );
+		} finally {
+			chdir( $cwd );
+			remove_filter( 'upload_dir', $filter );
+			$this->rmdir( $root );
+			$this->delete_folders( $root );
+		}
+	}
+
+	public function test_upload_validation_rejects_an_owned_file_when_directory_setup_fails(): void {
+		$product_id = $this->product_with_fields(
+			array( $this->build_file_field( 'design_file', 'Design', array( 'file_size' => '4b' ) ) )
+		);
+
+		$this->with_blocked_upload_directory(
+			'thumbs',
+			function ( $pool ) use ( $product_id ) {
+				$file = 'oversized.txt';
+				file_put_contents( $pool . $file, '12345678' );
+				$payload = array( 'fields' => array( 'design_file' => array( array( 'org' => $file ) ) ) );
+
+				$out = Handler::retain_owned_uploads( $payload, $product_id, array( $file ) );
+
+				$this->assertSame( array(), $out['fields']['design_file'] );
+				$this->assertFileExists( $pool . $file );
+			}
+		);
+	}
+
+	public function test_crop_save_does_not_write_a_relative_file_when_directory_setup_fails(): void {
+		$this->with_blocked_upload_directory(
+			'cropped',
+			function ( $pool, $root ) {
+				$this->assertFalse( Handler::save_data_url_to_image( 'data:image/png;base64,Y3JvcA==', 'crop.png' ) );
+				$this->assertFileDoesNotExist( $root . 'crop.png' );
+			}
+		);
+	}
+
+	public function test_crop_callback_skips_an_unavailable_upload_pool(): void {
+		$product_id = $this->product_with_fields( array( $this->build_cropper_field( 'photo' ) ) );
+
+		$this->with_blocked_upload_directory(
+			'thumbs',
+			function ( $pool ) use ( $product_id ) {
+				$payload = array( 'fields' => array( 'photo' => array( array( 'org' => 'photo.png', 'cropped' => 'data:image/png;base64,Y3JvcA==' ) ) ) );
+
+				Callbacks::save_cropped_image( $payload, array( 'ppom_product_id' => $product_id ) );
+
+				$this->assertFileDoesNotExist( $pool . 'cropped/' . Handler::file_get_name( 'photo.png', $product_id ) );
+			}
+		);
+	}
+
+	public function blocked_order_directory_provider(): array {
+		return array(
+			'upload pool' => array( 'thumbs' ),
+			'confirmed'   => array( 'confirmed' ),
+			'edits'       => array( 'edits' ),
+		);
+	}
+
+	/**
+	 * @dataProvider blocked_order_directory_provider
+	 */
+	public function test_checkout_does_not_move_files_through_an_unavailable_directory( string $blocked ): void {
+		$product = $this->create_simple_product();
+		$meta_id = $this->insert_ppom_meta( array( $this->build_file_field( 'design_file' ) ), $product->get_id() );
+		$order   = $this->create_order_with_product( $product );
+		$this->initialize_woocommerce_checkout_context();
+
+		$this->with_blocked_upload_directory(
+			$blocked,
+			function ( $pool, $root ) use ( $blocked, $product, $meta_id, $order ) {
+				$name = 'checkout.txt';
+				file_put_contents( $pool . $name, 'upload' );
+				file_put_contents( $root . $name, 'unrelated file' );
+				WC()->cart->cart_contents = array(
+					'upload' => array(
+						'product_id'                 => $product->get_id(),
+						'ppom'                       => array( 'fields' => array( 'id' => (string) $meta_id, 'design_file' => array( array( 'org' => $name ) ) ) ),
+						Handler::VERIFIED_FILES_KEY => array( $name ),
+					),
+				);
+
+				OrderHandler::rename_files( $order->get_id(), array(), $order );
+
+				$this->assertSame( 'unrelated file', file_get_contents( $root . $name ) );
+				$this->assertFileDoesNotExist( $root . Handler::file_get_name( $name, $product->get_id() ) );
+				$confirmed = $pool . 'confirmed/' . $order->get_id() . '/' . Handler::file_get_name( $name, $product->get_id() );
+				if ( 'edits' === $blocked ) {
+					$this->assertFileExists( $confirmed );
+				} else {
+					$this->assertFileExists( $pool . $name );
+					$this->assertFileDoesNotExist( $confirmed );
+				}
+			}
+		);
+	}
+
+	/**
+	 * @return array<string, array{0: 'thumbs'|'confirmed'}>
+	 */
+	public function blocked_order_again_directory_provider(): array {
+		return array(
+			'upload pool' => array( 'thumbs' ),
+			'confirmed'   => array( 'confirmed' ),
+		);
+	}
+
+	/**
+	 * @dataProvider blocked_order_again_directory_provider
+	 */
+	public function test_order_again_does_not_copy_files_through_an_unavailable_directory( string $blocked ): void {
+		$product = $this->create_simple_product();
+		$order   = $this->create_order_with_product( $product );
+		$item    = current( $order->get_items() );
+		$name    = 'reorder.txt';
+		$item->add_meta_data( '_ppom_fields', array( 'fields' => array( 'design_file' => array( array( 'org' => $name ) ) ) ) );
+		WC()->session = $this->getMockForAbstractClass( WC_Session::class );
+
+		$this->with_blocked_upload_directory(
+			$blocked,
+			function ( $pool, $root ) use ( $blocked, $product, $order, $item, $name ) {
+				$confirmed_name = Handler::file_get_name( $name, $product->get_id() );
+				if ( 'confirmed' === $blocked ) {
+					file_put_contents( $root . $confirmed_name, 'unrelated file' );
+				} else {
+					$confirmed = $pool . 'confirmed/' . $order->get_id() . '/';
+					wp_mkdir_p( $confirmed );
+					file_put_contents( $confirmed . $confirmed_name, 'confirmed upload' );
+				}
+
+				OrderHandler::wc_order_again_compatibility( array(), $item, $order );
+
+				$this->assertFileDoesNotExist( $root . $name );
+				$this->assertFileDoesNotExist( $pool . $name );
+				$this->assertFalse( Handler::owns_uploaded_file( $name ) );
+			}
+		);
+	}
+
+	/**
+	 * @return array<string, array{0: 'thumbs'|'confirmed', 1: string, 2: callable(): mixed, 3: string|null}>
+	 */
+	public function relative_file_lookup_provider(): array {
+		return array(
+			'upload preview'         => array( 'thumbs', 'design.png', static fn () => Handler::uploaded_file_preview( 'design.png', array() ), '' ),
+			'cart thumb'             => array( 'thumbs', 'design.png', static fn () => Handler::create_thumb_for_meta( 'design.png', 7 ), '' ),
+			'confirmed file size'    => array( 'thumbs', 'confirmed/design.png', static fn () => Helpers::get_filesize_in_kb( 'design.png' ), null ),
+			'download url'           => array( 'confirmed', '7-design.png', static fn () => Handler::get_file_download_url( 'design.png', 3, 7 ), '' ),
+			'confirmed file path'    => array( 'confirmed', '7-design.png', static fn () => Helpers::get_confirmed_dir_thumbs( 3, 'design.png', 7 ), '' ),
+			'confirmed file thumb'   => array( 'confirmed', '7-design.png', static fn () => Helpers::get_confirmed_dir_thumbs( 3, 'design.png', 7, true ), PPOM_URL . '/images/file.png' ),
+		);
+	}
+
+	/**
+	 * @dataProvider relative_file_lookup_provider
+	 *
+	 * @param 'thumbs'|'confirmed' $blocked  Directory whose setup fails.
+	 * @param string               $relative File planted in the working directory.
+	 * @param callable(): mixed    $lookup   Lookup under test.
+	 * @param string|null          $expected Result when no PPOM file exists.
+	 */
+	public function test_lookup_ignores_a_relative_file_when_its_directory_is_unavailable( string $blocked, string $relative, callable $lookup, ?string $expected ): void {
+		$this->with_blocked_upload_directory(
+			$blocked,
+			function ( $pool, $root ) use ( $relative, $lookup, $expected ) {
+				wp_mkdir_p( dirname( $root . $relative ) );
+				file_put_contents( $root . $relative, base64_decode( self::PNG_PIXEL ) );
+
+				$this->assertSame( $expected, $lookup() );
+			}
+		);
+	}
+
+	public function test_order_file_html_ignores_a_relative_edit_when_the_edits_directory_is_unavailable(): void {
+		$product = $this->create_simple_product();
+		$order   = $this->create_order_with_product( $product );
+		$item    = current( $order->get_items() );
+
+		$this->with_blocked_upload_directory(
+			'edits',
+			function ( $pool, $root ) use ( $product, $item ) {
+				file_put_contents( $root . Handler::file_get_name( 'design.txt', $product->get_id() ), 'unrelated file' );
+
+				$this->assertStringNotContainsString( 'Edited', Helpers::generate_html_for_files( 'design.txt', 'file', $item ) );
+			}
+		);
+	}
+
+	public function test_order_file_html_ignores_a_relative_thumb_when_the_thumbs_directory_is_unavailable(): void {
+		$product = $this->create_simple_product();
+		$order   = $this->create_order_with_product( $product );
+		$item    = current( $order->get_items() );
+
+		$this->with_blocked_upload_directory(
+			'thumbs',
+			function ( $pool, $root ) use ( $item ) {
+				file_put_contents( $root . 'design.png', base64_decode( self::PNG_PIXEL ) );
+
+				$this->assertStringContainsString( PPOM_URL . '/images/file.png', Helpers::generate_html_for_files( 'design.png', 'file', $item ) );
+			}
+		);
+	}
 
 	/**
 	 * @return array<string, array{0: mixed, 1: int}>

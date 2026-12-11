@@ -205,7 +205,10 @@ class Test_Rest_And_Admin extends PPOM_Test_Case {
 		$this->assertSame( 'success', $response->get_data()['status'] );
 
 		$stored = wp_list_filter( $this->get_ppom_fields_for_product( $product->get_id() ), array( 'data_name' => 'notice' ) );
-		$this->assertSame( '<strong>Note</strong>alert(1)', current( $stored )['html'] );
+		$html   = current( $stored )['html'];
+		// WordPress 7.2 drops the script text with the tag; older versions keep the text.
+		$this->assertStringStartsWith( '<strong>Note</strong>', $html );
+		$this->assertStringNotContainsString( '<script', $html );
 	}
 
 	/**
@@ -615,6 +618,107 @@ class Test_Rest_And_Admin extends PPOM_Test_Case {
 
 		$this->assertSame( "accessories\r\nclothing", $saved_row['productmeta_categories'] );
 		$this->assertSame( serialize( array( 'featured', 'summer' ) ), $saved_row['productmeta_tags'] );
+	}
+
+	/**
+	 * Ensure posted category and tag slugs are stored exactly, including percent-encoded non-Latin slugs.
+	 *
+	 * @return void
+	 */
+	public function testSaveAttachSelectionsKeepsPercentEncodedTermSlugs(): void {
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'field', 'Field' ),
+			)
+		);
+
+		$cyrillic_tag = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_tag', 'name' => 'Кружка' ) ), 'product_tag' );
+		$ascii_tag    = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_tag', 'name' => 'Summer' ) ), 'product_tag' );
+		$cyrillic_cat = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_cat', 'name' => 'Одежда' ) ), 'product_cat' );
+		$this->assertStringContainsString( '%', $cyrillic_tag->slug );
+		$this->assertStringContainsString( '%', $cyrillic_cat->slug );
+
+		$_POST['ppom-attach-to-categories'] = array( $cyrillic_cat->slug );
+		$_POST['ppom-attach-to-tags']       = array( $cyrillic_tag->slug, $ascii_tag->slug );
+
+		$counts = NM_PersonalizedProduct_Admin::save_attach_selections_from_request( $meta_id, true );
+
+		$saved_row = $this->get_ppom_meta_row( $meta_id );
+		$this->assertSame( 2, $counts['tags'] );
+		$this->assertSame( $cyrillic_cat->slug, $saved_row['productmeta_categories'] );
+		$this->assertSame( serialize( array( $cyrillic_tag->slug, $ascii_tag->slug ) ), $saved_row['productmeta_tags'] );
+
+		$admin      = new NM_PersonalizedProduct_Admin();
+		$tag_values = wp_list_pluck( $admin->get_wc_tags( $saved_row )['options'], 'value' );
+		$cat_values = wp_list_pluck( $admin->get_wc_categories( $saved_row )['options'], 'value' );
+		sort( $tag_values );
+		$expected_tags = array( $cyrillic_tag->slug, $ascii_tag->slug );
+		sort( $expected_tags );
+		$this->assertSame( $expected_tags, $tag_values );
+		$this->assertSame( array( $cyrillic_cat->slug ), $cat_values );
+	}
+
+	/**
+	 * Ensure a posted slug list with a non-string entry stores no slugs instead of failing.
+	 *
+	 * @return void
+	 */
+	public function testSaveAttachSelectionsIgnoresSlugListWithNonStringEntry(): void {
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'field', 'Field' ),
+			)
+		);
+
+		$_POST['ppom-attach-to-tags'] = array( 'summer', array( 'x' ) );
+
+		$counts = NM_PersonalizedProduct_Admin::save_attach_selections_from_request( $meta_id, true );
+
+		$this->assertSame( 0, $counts['tags'] );
+		$this->assertSame( '', $this->get_ppom_meta_row( $meta_id )['productmeta_tags'] );
+	}
+
+	/**
+	 * Ensure stored encoded slugs still resolve when a sanitize_title filter transliterates them.
+	 *
+	 * @return void
+	 */
+	public function testStoredEncodedSlugsResolveWhenSanitizeTitleIsTransliterated(): void {
+		$cyrillic_tag = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_tag', 'name' => 'Кружка' ) ), 'product_tag' );
+		$cyrillic_cat = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_cat', 'name' => 'Одежда' ) ), 'product_cat' );
+		$ascii_cat    = get_term( self::factory()->term->create( array( 'taxonomy' => 'product_cat', 'name' => 'Clothing' ) ), 'product_cat' );
+		$product      = $this->create_simple_product();
+		wp_set_object_terms( $product->get_id(), array( $cyrillic_tag->term_id ), 'product_tag' );
+
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'field', 'Field' ),
+			)
+		);
+		// Legacy free-text category values were normalized on lookup.
+		NM_PersonalizedProduct_Admin::save_categories_and_tags( $meta_id, array( $cyrillic_cat->slug, 'Clothing' ), array( $cyrillic_tag->slug ) );
+		$saved_row = $this->get_ppom_meta_row( $meta_id );
+
+		$transliterate = static function ( $title ) {
+			return rawurldecode( $title ) !== $title ? 'transliterated' : $title;
+		};
+		add_filter( 'sanitize_title', $transliterate, 0 );
+
+		$admin      = new NM_PersonalizedProduct_Admin();
+		$tag_values = wp_list_pluck( $admin->get_wc_tags( $saved_row )['options'], 'value' );
+		$cat_values = wp_list_pluck( $admin->get_wc_categories( $saved_row )['options'], 'value' );
+		$preview    = new ReflectionMethod( NM_PersonalizedProduct_Admin::class, 'get_category_tag_product_ids_for_ppom' );
+		$preview->setAccessible( true );
+		$preview_ids = $preview->invoke( $admin, $meta_id );
+
+		remove_filter( 'sanitize_title', $transliterate, 0 );
+
+		sort( $cat_values );
+		$expected_cats = array( $cyrillic_cat->slug, $ascii_cat->slug );
+		sort( $expected_cats );
+		$this->assertSame( array( $cyrillic_tag->slug ), $tag_values );
+		$this->assertSame( $expected_cats, $cat_values );
+		$this->assertSame( array( $product->get_id() ), $preview_ids );
 	}
 
 	/**

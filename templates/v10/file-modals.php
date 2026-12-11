@@ -18,7 +18,7 @@ $modal_id = 'modalFile' . $file_id;
 				</button>
 			</div>
 			<div class="modal-body text-center">
-				<img src="<?php echo $image_full; ?>">
+				<img src="<?php echo esc_url( $image_full ); ?>" loading="lazy">
 			</div>
 
 		</div>

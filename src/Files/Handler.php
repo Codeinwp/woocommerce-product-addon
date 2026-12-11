@@ -62,7 +62,13 @@ final class Handler {
 	}
 
 
-	// Return upload file dir path
+	/**
+	 * Returns the PPOM upload directory path with a trailing slash.
+	 *
+	 * @param string|false $sub_dir Subdirectory under the upload pool, or false for the pool.
+	 *
+	 * @return string|null Null when the directory could not be created.
+	 */
 	public static function get_dir_path( $sub_dir = false ) {
 
 		$ppom_upload_dir = self::files_setup_get_directory( $sub_dir );
@@ -120,13 +126,17 @@ final class Handler {
 		// get current post/order type
 		$post_type = get_post_type( $order_id );
 
+		$dir_path = self::get_dir_path();
+
 		if ( is_admin() && $post_type == 'shop_order' ) {
 
 			$file_thumb_url = Helpers::get_confirmed_dir_thumbs( $order_id, $file_name, $product_id, $thumb = true );
 			$file_dir_path  = Helpers::get_confirmed_dir_thumbs( $order_id, $file_name, $product_id, $thumb = false );
+		} elseif ( ! is_string( $dir_path ) ) {
+			return '';
 		} else {
 
-			$file_dir_path  = self::get_dir_path() . $file_name;
+			$file_dir_path  = $dir_path . $file_name;
 			$file_thumb_url = self::is_file_image( $file_dir_path ) ? self::get_dir_url( true ) . $file_name : PPOM_URL . '/images/file.png';
 		}
 
@@ -135,12 +145,10 @@ final class Handler {
 			return '';
 		}
 
-		$file_path_edit = self::get_dir_path() . 'edits/' . $file_name;
-
-		if ( file_exists( $file_path_edit ) ) {
+		if ( is_string( $dir_path ) && file_exists( $dir_path . 'edits/' . $file_name ) ) {
 
 			$file_link         = self::get_dir_url() . 'edits/' . $file_name;
-			$edited_thumb_path = self::get_dir_path() . 'edits/thumbs/' . $file_name;
+			$edited_thumb_path = $dir_path . 'edits/thumbs/' . $file_name;
 			if ( file_exists( $edited_thumb_path ) ) {
 				$file_thumb_url = self::get_dir_url() . 'edits/thumbs/' . $file_name;
 			}
@@ -161,7 +169,8 @@ final class Handler {
 
 		// Checking if cropped file existing
 		$cropped_file_name = self::file_get_name( $file_name, $product_id );
-		if ( $cropped && file_exists( self::get_dir_path( 'cropped' ) . $cropped_file_name ) ) {
+		$cropped_dir_path  = $cropped ? self::get_dir_path( 'cropped' ) : null;
+		if ( is_string( $cropped_dir_path ) && file_exists( $cropped_dir_path . $cropped_file_name ) ) {
 
 			$cropped_url = self::get_dir_url() . 'cropped/' . $cropped_file_name;
 			$ppom_html  .= '<tr>';
@@ -356,7 +365,7 @@ final class Handler {
 		// setting up some variables
 		$file_dir_path = self::get_dir_path();
 		$response      = array();
-		if ( $file_dir_path == 'errDirectory' ) {
+		if ( ! is_string( $file_dir_path ) ) {
 
 			$response ['status']  = 'error';
 			$response ['message'] = __( 'Error while creating directory', 'woocommerce-product-addon' );
@@ -1015,7 +1024,11 @@ final class Handler {
 
 		$file_name = wp_unslash( $row['org'] );
 
-		$file_path = self::get_dir_path() . $file_name;
+		$directory = self::get_dir_path();
+		if ( ! is_string( $directory ) ) {
+			return false;
+		}
+		$file_path = $directory . $file_name;
 
 		return self::is_usable_upload( $file_name, $verified )
 			&& self::field_allows_extension( $field_meta, (string) pathinfo( $file_name, PATHINFO_EXTENSION ) )
@@ -1085,7 +1098,13 @@ final class Handler {
 			die( 0 );
 		}
 
-		$dir_path  = self::get_dir_path();
+		$dir_path = self::get_dir_path();
+		if ( ! is_string( $dir_path ) ) {
+			// translators: %s: the name of file
+			printf( __( 'The file %s does not exists.', 'woocommerce-product-addon' ), $file_name );
+			die( 0 );
+		}
+
 		$file_path = $dir_path . $file_name;
 		$is_image  = self::is_file_image( $file_path );
 		if ( file_exists( $file_path ) && unlink( $file_path ) ) {
@@ -1168,7 +1187,7 @@ final class Handler {
 
 		// Only use this order's confirmed file to avoid cross-order matches (#655).
 		// Order rendering resolves checkout-renamed edits separately.
-		if ( file_exists( $confirmed_dir_path . $file_name ) ) {
+		if ( is_string( $confirmed_dir_path ) && file_exists( $confirmed_dir_path . $file_name ) ) {
 			$file_download_url_found = $ppom_dir_url . 'confirmed/' . $order_id . '/' . $file_name;
 		}
 
@@ -1179,7 +1198,11 @@ final class Handler {
 	public static function uploaded_file_preview( $file_name, $settings ) {
 
 		$file_dir_path = self::get_dir_path();
-		$file_path     = $file_dir_path . $file_name;
+		if ( ! is_string( $file_dir_path ) ) {
+			return '';
+		}
+
+		$file_path = $file_dir_path . $file_name;
 
 		if ( ! file_exists( $file_path ) ) {
 			return '';
@@ -1203,7 +1226,7 @@ final class Handler {
 
 			// large view
 			$image_url = self::get_dir_url() . $file_name . '?nocache=' . time();
-			$html     .= '<div style="display:none" id="u_i_c_big_' . $file_id . '"><p id="thumb-thickbox"><img src="' . $image_url . '" /></p></div>';
+			$html     .= '<div style="display:none" id="u_i_c_big_' . $file_id . '"><p id="thumb-thickbox"><img src="' . esc_url( $image_url ) . '" loading="lazy" /></p></div>';
 
 			// Loading Modals
 			$modal_vars = array(
@@ -1302,7 +1325,11 @@ final class Handler {
 			return false;
 		}
 
-		$dest_cropped = self::get_dir_path( 'cropped' ) . $file_name;
+		$directory = self::get_dir_path( 'cropped' );
+		if ( ! is_string( $directory ) ) {
+			return false;
+		}
+		$dest_cropped = $directory . $file_name;
 
 		return false !== file_put_contents( $dest_cropped, $data );
 	}
@@ -1401,30 +1428,37 @@ final class Handler {
 		return $the_viewport;
 	}
 
-	/*
-	* removing ununsed order files
-	*/
+	/**
+	 * Remove abandoned uploads older than seven days.
+	 *
+	 * @return void
+	 */
 	public static function files_removed_unused_images() {
 
 		$dir = self::get_dir_path();
 
-		if ( is_dir( $dir ) && apply_filters( 'ppom_remove_unused_images', true ) ) {
+		if ( ! is_string( $dir ) || ! is_dir( $dir ) || ! apply_filters( 'ppom_remove_unused_images', true ) ) {
+			return;
+		}
 
-			$dir_handle = opendir( $dir );
-			while ( $file = readdir( $dir_handle ) ) {
+		$dir_handle = opendir( $dir );
+		if ( false === $dir_handle ) {
+			return;
+		}
 
-				$file_path = $dir . $file;
-				if ( is_file( $file_path ) ) {
+		while ( $file = readdir( $dir_handle ) ) {
 
-					// Get Files Created Date
-					$file_created_date = date( 'Y-m-d H:i:s.', filemtime( $file_path ) );
-					$today             = date( 'Y-m-d H:i:s' );
+			$file_path = $dir . $file;
+			if ( is_file( $file_path ) ) {
 
-					$day_count = self::files_uploaded_days_count( $file_created_date, $today );
+				// Get Files Created Date
+				$file_created_date = date( 'Y-m-d H:i:s.', filemtime( $file_path ) );
+				$today             = date( 'Y-m-d H:i:s' );
 
-					if ( $day_count > 7 ) {
-						@unlink( $file_path );
-					}
+				$day_count = self::files_uploaded_days_count( $file_created_date, $today );
+
+				if ( $day_count > 7 ) {
+					@unlink( $file_path );
 				}
 			}
 		}
