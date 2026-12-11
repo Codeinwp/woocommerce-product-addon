@@ -55,4 +55,9 @@ tests_add_filter( 'muplugins_loaded', '_register_module' );
 // Start up the WP testing environment.
 require $_tests_dir . '/includes/bootstrap.php';
 
+// WordPress 7.2 rebuilds the roles while it installs the test site. WooCommerce then
+// grants its capabilities through WP_Roles::add_cap(), which leaves the WP_Role
+// objects stale, so reload them from the stored roles.
+wp_roles()->for_site();
+
 require_once __DIR__ . '/class-ppom-test-case.php';
