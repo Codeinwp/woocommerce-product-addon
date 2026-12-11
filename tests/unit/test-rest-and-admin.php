@@ -205,7 +205,10 @@ class Test_Rest_And_Admin extends PPOM_Test_Case {
 		$this->assertSame( 'success', $response->get_data()['status'] );
 
 		$stored = wp_list_filter( $this->get_ppom_fields_for_product( $product->get_id() ), array( 'data_name' => 'notice' ) );
-		$this->assertSame( '<strong>Note</strong>alert(1)', current( $stored )['html'] );
+		$html   = current( $stored )['html'];
+		// WordPress 7.2 drops the script text with the tag; older versions keep the text.
+		$this->assertStringStartsWith( '<strong>Note</strong>', $html );
+		$this->assertStringNotContainsString( '<script', $html );
 	}
 
 	/**
