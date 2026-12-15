@@ -1197,4 +1197,44 @@ class Test_Cart_And_Options extends PPOM_Test_Case {
 
 		$this->assertSame( array( '1', '1' ), array( $meta['size']['value'], $meta['shade']['display'] ) );
 	}
+
+	/**
+	 * @return void
+	 */
+	public function test_add_item_meta_shows_an_unpriced_option_labelled_zero(): void {
+		$product = $this->create_simple_product();
+		$options = array(
+			array( 'option' => '0', 'price' => '', 'id' => 'zero' ),
+			array( 'option' => '1', 'price' => '', 'id' => 'one' ),
+		);
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_select_field( 'size', 'Size', $options ),
+				$this->build_checkbox_field( 'extras', 'Extras', $options ),
+			),
+			$product->get_id()
+		);
+
+		$rows = \PPOM\WooCommerce\Cart\CartHandler::add_item_meta(
+			array(),
+			array(
+				'data' => $product,
+				'ppom' => array(
+					'fields' => array(
+						'id'     => (string) $meta_id,
+						'size'   => '0',
+						'extras' => array( '0' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'Size'   => '0',
+				'Extras' => '0',
+			),
+			array_column( $rows, 'display', 'name' )
+		);
+	}
 }

@@ -53,9 +53,11 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
-	public function test_should_skip_cart_meta_for_empty_display_other_types_use_empty() {
+	public function test_should_skip_cart_meta_for_empty_display_other_types_keep_zero() {
 		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'select', '' ) );
-		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'select', '0' ) );
+		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'select', null ) );
+		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'checkbox', array() ) );
+		$this->assertFalse( CartHandler::should_skip_cart_meta_for_empty_display( 'select', '0' ) );
 		$this->assertFalse( CartHandler::should_skip_cart_meta_for_empty_display( 'select', 'ok' ) );
 	}
 

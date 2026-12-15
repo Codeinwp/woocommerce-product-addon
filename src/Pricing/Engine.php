@@ -881,6 +881,11 @@ final class Engine {
 					break;
 
 				case 'measure':
+					// A zero measure would divide fixed matrix prices by zero.
+					if ( 0.0 === (float) $value ) {
+						break;
+					}
+
 					// var_dump($value);
 					$product_quantity    = $value;
 					$unit_price          = 0;

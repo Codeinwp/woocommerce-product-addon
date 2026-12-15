@@ -77,7 +77,7 @@ final class CartHandler {
 	/**
 	 * Whether a cart line meta row should be omitted because the display value is considered empty.
 	 *
-	 * Text-like types keep `0` / `'0'` visible; other types use `empty()` semantics.
+	 * `0` / `'0'` stay visible for every type; text-like types skip only `''`, others also skip `null` and `[]`.
 	 *
 	 * @param string $type    Field input type.
 	 * @param mixed  $display Display string (or value coerced for empty check).
@@ -92,7 +92,7 @@ final class CartHandler {
 			return true;
 		}
 
-		if ( ! $is_allowed_field && empty( $display ) ) {
+		if ( ! $is_allowed_field && ( null === $display || '' === $display || array() === $display ) ) {
 			return true;
 		}
 

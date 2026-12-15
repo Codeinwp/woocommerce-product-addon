@@ -431,4 +431,31 @@ class Test_Pricing_ModernLineItemPricing extends PPOM_Test_Case {
 
 		WC()->cart->empty_cart();
 	}
+
+	/**
+	 * @return void
+	 */
+	public function test_zero_measure_keeps_the_cart_quantity_for_a_fixed_matrix(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+
+		$matrix_field  = $this->build_price_matrix_field(
+			'matrix_fixed',
+			array(
+				array( 'option' => '1', 'price' => '40', 'isfixed' => 'on' ),
+				array( 'option' => '10', 'price' => '40', 'isfixed' => 'on' ),
+			)
+		);
+		$measure_field = array(
+			'type'      => 'measure',
+			'title'     => 'Length',
+			'data_name' => 'length',
+		);
+		$this->insert_ppom_meta( array( $matrix_field, $measure_field ), $product->get_id() );
+
+		$item = $this->build_cart_item( $product, array( 'length' => '0' ), 1 );
+
+		ModernLineItemPricing::apply_to_cart_item( $item, $item );
+
+		$this->assertEqualsWithDelta( 40.0, (float) $product->get_price(), 0.0001 );
+	}
 }
