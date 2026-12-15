@@ -32,9 +32,9 @@ final class CartHandler {
 	private const LINE_KEY = 'ppom_line_key';
 
 	/**
-	 * Legacy `ppom_option_price` applies whose amounts the server builds from saved field settings.
+	 * Legacy `ppom_option_price` applies the line never takes an amount from, so posted rows may keep them.
 	 */
-	private const LEGACY_PRICED_APPLIES = array( 'variable', 'onetime', 'quantities', 'bulkquantity', 'fixedprice', 'measure' );
+	private const LEGACY_UNPRICED_APPLIES = array( 'matrix', 'matrix_discount', 'eventcalendar', 'wc_variation_quantities' );
 
 	/**
 	 * Option fields the legacy line never charges: their rows only size the order or pick a matrix.
@@ -112,7 +112,7 @@ final class CartHandler {
 		$ppom_item_order_qty   = floatval( $cart_quantity );
 
 		foreach ( $option_prices as $option ) {
-			if ( isset( $option['apply'] ) && $option['apply'] == 'quantities' ) {
+			if ( isset( $option['apply'] ) && 'quantities' === $option['apply'] ) {
 				$qty = isset( $option['quantity'] ) ? $option['quantity'] : 0;
 				$ppom_total_quantities += intval( $qty );
 				$ppom_item_order_qty    = $ppom_total_quantities;
@@ -287,7 +287,8 @@ final class CartHandler {
 		$resolved      = array_key_exists( 'resolved_line_price', $context ) ? $context['resolved_line_price'] : null;
 		$decimals      = wc_get_price_decimals();
 
-		if ( ! isset( $option['apply'] ) ) {
+		// A non-string apply would loosely match the first case below.
+		if ( ! isset( $option['apply'] ) || ! is_string( $option['apply'] ) ) {
 			return $state;
 		}
 
@@ -1019,7 +1020,7 @@ final class CartHandler {
 			if ( is_array( $row ) && isset( $row['data_name'] ) && is_scalar( $row['data_name'] ) && Helpers::is_field_hidden_in_payload( (string) $row['data_name'], $ppom ) ) {
 				continue;
 			}
-			if ( is_array( $row ) && isset( $row['apply'] ) && ! in_array( $row['apply'], self::LEGACY_PRICED_APPLIES, true ) ) {
+			if ( is_array( $row ) && isset( $row['apply'] ) && in_array( $row['apply'], self::LEGACY_UNPRICED_APPLIES, true ) ) {
 				$rows[] = $row;
 			}
 		}
