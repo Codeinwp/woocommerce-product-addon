@@ -1330,7 +1330,7 @@ final class Helpers {
 			);
 			if ( in_array( $meta_type, $option_with_titles_keys ) ) {
 
-				$the_option = ! empty( $option['title'] ) ? stripslashes( $option['title'] ) : $option['id'];
+				$the_option = isset( $option['title'] ) && '' !== $option['title'] ? stripslashes( $option['title'] ) : $option['id'];
 			}
 
 			if ( $the_option != '' ) {

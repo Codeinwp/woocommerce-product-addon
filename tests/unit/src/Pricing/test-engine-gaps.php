@@ -897,6 +897,24 @@ class Test_Pricing_Engine_Gaps extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
+	public function test_get_field_prices_prices_a_posted_audio_track_titled_zero(): void {
+		$field = array(
+			'type'      => 'audio',
+			'title'     => 'Music',
+			'data_name' => 'music',
+			'audio'     => array(
+				array( 'id' => '11', 'title' => '0', 'price' => '4' ),
+			),
+		);
+
+		$prices = $this->posted_field_prices( $field, array( (string) wp_json_encode( array( 'id' => '11', 'price' => '4', 'title' => '0' ) ) ) );
+
+		$this->assertSame( array( 4.0 ), $prices );
+	}
+
+	/**
+	 * @return void
+	 */
 	public function test_get_field_prices_does_not_match_numerically_equal_option_labels(): void {
 		$prices = $this->posted_field_prices(
 			$this->build_select_field(
