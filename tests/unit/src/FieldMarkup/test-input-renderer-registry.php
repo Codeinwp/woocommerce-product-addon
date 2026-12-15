@@ -192,4 +192,94 @@ class Test_Input_Renderer_Registry extends WP_UnitTestCase {
 			$checked
 		);
 	}
+
+	/**
+	 * @return void
+	 */
+	public function test_render_image_checks_only_the_exact_default_title(): void {
+		$images = array();
+		foreach ( array( '01', '1' ) as $title ) {
+			$images[] = array(
+				'label'    => $title,
+				'price'    => '',
+				'raw'      => $title,
+				'image_id' => 0,
+				'link'     => '',
+				'url'      => '',
+			);
+		}
+
+		$html = $this->registry->render(
+			'image',
+			array(
+				'id'           => 'pick',
+				'type'         => 'image',
+				'name'         => 'ppom[fields][pick]',
+				'title'        => 'Pick',
+				'classes'      => 'ppom-input',
+				'images'       => $images,
+				'image_width'  => '',
+				'image_height' => '',
+			),
+			'1'
+		);
+
+		preg_match_all( '/<input[^>]*checked=checked[^>]*>/', $html, $checked );
+
+		$this->assertCount( 1, $checked[0] );
+		$this->assertStringContainsString( '&quot;raw&quot;:&quot;1&quot;', $checked[0][0] );
+	}
+
+	/** @return array<string, array{0: string}> */
+	public function legacy_quantities_views(): array {
+		return array(
+			'horizontal' => array( 'horizontal' ),
+			'grid'       => array( 'grid' ),
+			'default'    => array( '' ),
+		);
+	}
+
+	/**
+	 * @dataProvider legacy_quantities_views
+	 *
+	 * @param string $view_control Layout setting.
+	 * @return void
+	 */
+	public function test_render_quantities_retains_only_the_exact_label( string $view_control ): void {
+		$options = array();
+		foreach ( array( '01', '1' ) as $label ) {
+			$options[] = array(
+				'option' => $label,
+				'price'  => '',
+				'id'     => 'opt_' . $label,
+			);
+		}
+
+		$html = $this->registry->render(
+			'quantities',
+			array(
+				'id'           => 'qty',
+				'type'         => 'quantities',
+				'name'         => 'ppom[fields][qty]',
+				'title'        => 'Quantities',
+				'classes'      => 'ppom-input',
+				'required'     => '',
+				'min_qty'      => '',
+				'max_qty'      => '',
+				'view_control' => $view_control,
+				'options'      => $options,
+			),
+			array( '1' => '3' )
+		);
+
+		$values = array();
+		foreach ( array( '01', '1' ) as $label ) {
+			$this->assertSame( 1, preg_match( '/<input[^>]*data-label="' . $label . '"[^>]*>/', $html, $input ), $label );
+			preg_match( '/\bvalue="([^"]*)"/', $input[0], $value );
+			$values[ $label ] = $value[1];
+		}
+
+		$this->assertSame( '3', $values['1'] );
+		$this->assertNotSame( '3', $values['01'] );
+	}
 }

@@ -327,7 +327,7 @@ final class Engine {
 				continue;
 			}
 
-			if ( empty( $value ) ) {
+			if ( null === $value || '' === $value || array() === $value ) {
 				continue;
 			}
 

@@ -324,4 +324,42 @@ class Test_Helpers_Src extends PPOM_Test_Case {
 
 		$this->assertSame( 'One', $field['title'] );
 	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_option_weight_by_id_matches_only_the_exact_option_id(): void {
+		$product = $this->create_simple_product();
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_select_field(
+					'size',
+					'Size',
+					array(
+						array( 'option' => 'One', 'price' => '', 'id' => '1', 'weight' => '2' ),
+						array( 'option' => 'Zero one', 'price' => '', 'id' => '01', 'weight' => '5' ),
+					)
+				),
+			),
+			$product->get_id()
+		);
+
+		$weight = Helpers::get_field_option_weight_by_id(
+			array(
+				'data_name' => 'size',
+				'option_id' => '1',
+			),
+			(string) $meta_id
+		);
+
+		$this->assertSame( 2.0, $weight );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_is_field_hidden_by_condition_matches_only_the_exact_field_name(): void {
+		$this->assertFalse( Helpers::is_field_hidden_by_condition( '1', '01' ) );
+		$this->assertTrue( Helpers::is_field_hidden_by_condition( '0', '01,0' ) );
+	}
 }

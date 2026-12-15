@@ -913,6 +913,25 @@ class Test_Pricing_Engine_Gaps extends PPOM_Test_Case {
 		$this->assertSame( array( 5.0 ), $prices );
 	}
 
+	/**
+	 * @return void
+	 */
+	public function test_get_field_prices_prices_a_posted_zero_label(): void {
+		$prices = $this->posted_field_prices(
+			$this->build_select_field(
+				'size',
+				'Size',
+				array(
+					array( 'option' => '0', 'price' => '4', 'id' => 'zero' ),
+					array( 'option' => '1', 'price' => '5', 'id' => 'one' ),
+				)
+			),
+			'0'
+		);
+
+		$this->assertSame( array( 4.0 ), $prices );
+	}
+
 	/** @return array<string, array{array<string, mixed>, mixed, list<float>}> */
 	public function numeric_label_selectors(): array {
 		$options = array(

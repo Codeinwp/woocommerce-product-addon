@@ -1720,7 +1720,7 @@ final class Helpers {
 		// Remove duplicates
 		$ppom_hidden_fields = array_unique( $ppom_hidden_fields );
 
-		if ( in_array( $field_name, $ppom_hidden_fields ) ) {
+		if ( in_array( (string) $field_name, $ppom_hidden_fields, true ) ) {
 
 			$ppom_is_hidden = true;
 		}
@@ -2344,7 +2344,7 @@ final class Helpers {
 		$option_weight = 0;
 		foreach ( $field_meta['options'] as $option ) {
 
-			if ( $option['id'] == $option_id && isset( $option['weight'] ) && $option['weight'] != '' ) {
+			if ( self::is_same_option( $option['id'], $option_id ) && isset( $option['weight'] ) && $option['weight'] != '' ) {
 
 				$option_weight = floatval( $option['weight'] );
 			}
