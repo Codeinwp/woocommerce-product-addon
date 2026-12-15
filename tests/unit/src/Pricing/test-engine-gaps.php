@@ -912,4 +912,42 @@ class Test_Pricing_Engine_Gaps extends PPOM_Test_Case {
 
 		$this->assertSame( array( 5.0 ), $prices );
 	}
+
+	/** @return array<string, array{array<string, mixed>, mixed, list<float>}> */
+	public function numeric_label_selectors(): array {
+		$options = array(
+			array( 'option' => '01', 'price' => '3', 'id' => 'zero_one' ),
+			array( 'option' => '1', 'price' => '5', 'id' => 'one' ),
+		);
+		$field   = static function ( string $type ) use ( $options ): array {
+			return array(
+				'type'      => $type,
+				'title'     => 'Size',
+				'data_name' => 'size',
+				'options'   => $options,
+			);
+		};
+
+		return array(
+			'checkbox'        => array( $field( 'checkbox' ), array( '1' ), array( 5.0 ) ),
+			'multiple select' => array( $field( 'multiple_select' ), array( '1' ), array( 5.0 ) ),
+			'palettes'        => array( $field( 'palettes' ), array( '1' ), array( 5.0 ) ),
+			'quantities'      => array( $field( 'quantities' ), array( '1' => '1' ), array( 5.0 ) ),
+			'select quantity' => array( $field( 'selectqty' ), array( 'option' => '1', 'qty' => '1' ), array( 5.0 ) ),
+			'event calendar'  => array( $field( 'eventcalendar' ), array( '2026-01-15' => array( '1' => '1' ) ), array( 0.0 ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider numeric_label_selectors
+	 *
+	 * @param array<string, mixed> $field    Saved field definition.
+	 * @param mixed                $value    Value in the shape the field's form posts.
+	 * @param list<float>          $expected Prices of the matched rows.
+	 *
+	 * @return void
+	 */
+	public function test_get_field_prices_matches_only_the_exact_posted_label( array $field, $value, array $expected ): void {
+		$this->assertSame( $expected, $this->posted_field_prices( $field, $value ) );
+	}
 }

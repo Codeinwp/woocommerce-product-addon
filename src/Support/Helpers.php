@@ -1152,7 +1152,7 @@ final class Helpers {
 				continue;
 			}
 
-			if ( ! empty( $field['data_name'] ) && sanitize_key( $field['data_name'] ) == $data_name ) {
+			if ( ! empty( $field['data_name'] ) && self::is_same_option( sanitize_key( $field['data_name'] ), $data_name ) ) {
 				$field_meta = $field;
 				break;
 			}
@@ -1609,11 +1609,11 @@ final class Helpers {
 
 
 	/**
-	 * Whether a submitted option value names a saved option, compared as exact strings.
+	 * Whether a submitted value names a saved option or field, compared as exact strings.
 	 *
 	 * Integer array keys count as their string form; booleans, floats and arrays submitted never match.
 	 *
-	 * @param mixed $saved     Saved option label, key or id.
+	 * @param mixed $saved     Saved option label, key or id, or field data name.
 	 * @param mixed $submitted Submitted value; decoded JSON may hold any type.
 	 *
 	 * @return bool
@@ -2224,7 +2224,7 @@ final class Helpers {
 		$option_price = 0;
 		foreach ( $field_meta['options'] as $option ) {
 
-			if ( isset( $option['option'] ) && $option['option'] == $option_label && isset( $option['price'] ) && $option['price'] != '' ) {
+			if ( isset( $option['option'] ) && self::is_same_option( $option['option'], $option_label ) && isset( $option['price'] ) && $option['price'] != '' ) {
 
 				$option_price = $option['price'];
 			}
@@ -2279,7 +2279,7 @@ final class Helpers {
 					foreach ( $field_meta['images'] as $option ) {
 
 						$image_id = $field_meta['data_name'] . '-' . $option['id'];
-						if ( $image_id == $option_id && isset( $option['price'] ) && $option['price'] != '' ) {
+						if ( self::is_same_option( $image_id, $option_id ) && isset( $option['price'] ) && $option['price'] != '' ) {
 							$saved_price = (string) $option['price'];
 						}
 					}
@@ -2290,7 +2290,7 @@ final class Helpers {
 				if ( isset( $field_meta['options'] ) ) {
 					foreach ( $field_meta['options'] as $option ) {
 
-						if ( $option['id'] == $option_id && isset( $option['price'] ) && $option['price'] != '' ) {
+						if ( self::is_same_option( $option['id'], $option_id ) && isset( $option['price'] ) && $option['price'] != '' ) {
 							$saved_price = (string) $option['price'];
 						}
 					}

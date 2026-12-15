@@ -259,4 +259,69 @@ class Test_Helpers_Src extends PPOM_Test_Case {
 			$this->assertSame( $expected, Helpers::has_posted_field_value( array( 'engraving' => $value ), $text ), $label );
 		}
 	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_option_price_by_id_matches_only_the_exact_option_id(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_select_field(
+					'size',
+					'Size',
+					array(
+						array( 'option' => 'One', 'price' => '5', 'id' => '1' ),
+						array( 'option' => 'Zero one', 'price' => '3', 'id' => '01' ),
+					)
+				),
+			),
+			$product->get_id()
+		);
+
+		$price = Helpers::get_field_option_price_by_id(
+			array(
+				'data_name' => 'size',
+				'option_id' => '1',
+			),
+			$product,
+			(string) $meta_id
+		);
+
+		$this->assertSame( 5.0, (float) $price );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_option_price_matches_only_the_exact_label(): void {
+		$field = $this->build_select_field(
+			'size',
+			'Size',
+			array(
+				array( 'option' => '1', 'price' => '5', 'id' => 'one' ),
+				array( 'option' => '01', 'price' => '3', 'id' => 'zero_one' ),
+			)
+		);
+
+		$this->assertSame( 5.0, (float) Helpers::get_field_option_price( $field, '1' ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_meta_by_dataname_matches_only_the_exact_data_name(): void {
+		$product = $this->create_simple_product();
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_text_field( '01', 'Zero one' ),
+				$this->build_text_field( '1', 'One' ),
+			),
+			$product->get_id()
+		);
+
+		$field = Helpers::get_field_meta_by_dataname( $product->get_id(), '1', (string) $meta_id );
+
+		$this->assertSame( 'One', $field['title'] );
+	}
 }
