@@ -74,7 +74,7 @@ if ( isset( $args['view_control'] ) && $args['view_control'] == 'horizontal' ) {
 						$selected_val = '';
 						if ( $default_value ) {
 							foreach ( $default_value as $k => $v ) {
-								if ( $k == $label ) {
+								if ( \PPOM\Support\Helpers::is_same_option( $label, $k ) ) {
 									$selected_val = $v;
 								}
 							}
@@ -124,7 +124,7 @@ if ( isset( $args['view_control'] ) && $args['view_control'] == 'horizontal' ) {
 			$selected_val = '';
 			if ( $default_value ) {
 				foreach ( $default_value as $k => $v ) {
-					if ( $k == $label ) {
+					if ( \PPOM\Support\Helpers::is_same_option( $label, $k ) ) {
 						$selected_val = $v;
 					}
 				}
@@ -203,7 +203,7 @@ if ( isset( $args['view_control'] ) && $args['view_control'] == 'horizontal' ) {
 					$selected_val = '';
 					if ( $default_value ) {
 						foreach ( $default_value as $k => $v ) {
-							if ( $k == $label ) {
+							if ( \PPOM\Support\Helpers::is_same_option( $label, $k ) ) {
 								$selected_val = $v;
 							}
 						}

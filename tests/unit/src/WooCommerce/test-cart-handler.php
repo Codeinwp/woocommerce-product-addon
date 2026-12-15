@@ -53,9 +53,11 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
-	public function test_should_skip_cart_meta_for_empty_display_other_types_use_empty() {
+	public function test_should_skip_cart_meta_for_empty_display_other_types_keep_zero() {
 		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'select', '' ) );
-		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'select', '0' ) );
+		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'select', null ) );
+		$this->assertTrue( CartHandler::should_skip_cart_meta_for_empty_display( 'checkbox', array() ) );
+		$this->assertFalse( CartHandler::should_skip_cart_meta_for_empty_display( 'select', '0' ) );
 		$this->assertFalse( CartHandler::should_skip_cart_meta_for_empty_display( 'select', 'ok' ) );
 	}
 
@@ -83,6 +85,19 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 
 		$this->assertSame( 7, $ctx['total_quantities'] );
 		$this->assertSame( 7, $ctx['matrix_order_qty'] );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_legacy_option_prices_matrix_context_ignores_a_non_string_apply(): void {
+		$ctx = CartHandler::legacy_option_prices_matrix_context(
+			array( array( 'apply' => true, 'quantity' => 50 ) ),
+			3
+		);
+
+		$this->assertSame( 0, $ctx['total_quantities'] );
+		$this->assertSame( 3.0, $ctx['matrix_order_qty'] );
 	}
 
 	/**
@@ -432,6 +447,23 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 			array( 'apply' => 'custom_future_type' ),
 			$before,
 			array( 'option_prices' => array() )
+		);
+
+		$this->assertSame( $before, $next );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_accumulate_legacy_option_price_row_noop_for_a_non_string_apply(): void {
+		$before = $this->legacy_pricing_state();
+		$next   = CartHandler::accumulate_legacy_option_price_row(
+			array( 'apply' => true, 'price' => -50 ),
+			$before,
+			array(
+				'option_prices'       => array(),
+				'resolved_line_price' => null,
+			)
 		);
 
 		$this->assertSame( $before, $next );
@@ -1151,6 +1183,73 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
+	public function test_update_cart_fees_ignores_a_posted_row_with_a_non_string_apply(): void {
+		$price = $this->legacy_line_price(
+			array( $this->build_text_field( 'engraving', 'Engraving', array( 'price' => '4' ) ) ),
+			array(),
+			array(
+				array(
+					'apply' => true,
+					'price' => -10,
+				),
+			)
+		);
+
+		$this->assertSame( 10.0, $price );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_update_cart_fees_ignores_a_hidden_matrix_named_by_a_non_string_data_name(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$meta_id = $this->insert_ppom_meta(
+			array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ),
+			$product->get_id()
+		);
+
+		$result = CartHandler::update_cart_fees(
+			array(
+				'data'         => $product,
+				'variation_id' => 0,
+				'quantity'     => 1,
+			),
+			array(
+				'ppom' => array(
+					'fields'               => array( 'id' => (string) $meta_id ),
+					'conditionally_hidden' => 'matrix',
+					'ppom_option_price'    => wp_json_encode(
+						array(
+							array(
+								'apply'     => 'matrix',
+								'data_name' => true,
+							),
+						)
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 10.0, (float) $result['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_price_matrix_chunk_matches_only_an_exact_data_name(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$this->insert_ppom_meta(
+			array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ),
+			$product->get_id()
+		);
+
+		$this->assertSame( '', Helpers::get_price_matrix_chunk( $product, array( array( 'apply' => 'matrix', 'data_name' => true ) ), 1 ) );
+		$this->assertNotEmpty( Helpers::get_price_matrix_chunk( $product, array( array( 'apply' => 'matrix', 'data_name' => 'matrix' ) ), 1 ) );
+	}
+
+	/**
+	 * @return void
+	 */
 	public function test_update_cart_fees_prices_a_text_field_from_its_saved_price() {
 		$price = $this->legacy_line_price(
 			array( $this->build_text_field( 'engraving', 'Engraving', array( 'price' => '4' ) ) ),
@@ -1630,6 +1729,35 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 		);
 
 		$this->assertSame( '<span class="ppom-cart-quantity">7</span>', CartHandler::control_cart_quantity_legacy( '1', $key ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_legacy_cart_quantity_ignores_a_posted_row_with_a_non_string_apply(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$meta_id = $this->insert_ppom_meta(
+			array( $this->build_text_field( 'engraving', 'Engraving', array( 'price' => '4' ) ) ),
+			$product->get_id()
+		);
+
+		$this->initialize_woocommerce_checkout_context();
+		$key = WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		WC()->cart->cart_contents[ $key ]['ppom'] = array(
+			'fields'            => array( 'id' => (string) $meta_id ),
+			'ppom_option_price' => wp_json_encode(
+				array(
+					array(
+						'apply'    => true,
+						'quantity' => '99',
+						'include'  => '',
+					),
+				)
+			),
+		);
+
+		$this->assertSame( '1', CartHandler::control_cart_quantity_legacy( '1', $key ) );
 	}
 
 	/**

@@ -67,9 +67,9 @@ $product_type        = $product->get_type();
 		$input_class  = $fm->input_classes() . ' ' . $option_class;
 
 		$checked_option = '';
-		if ( ! empty( $default_value ) ) {
+		if ( isset( $default_value ) && is_scalar( $default_value ) && '' !== (string) $default_value ) {
 
-			$default_value  = stripcslashes( $default_value );
+			$default_value  = stripcslashes( (string) $default_value );
 			$checked_option = checked( $default_value, $key, false );
 		}
 
