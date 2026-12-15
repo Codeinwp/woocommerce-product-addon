@@ -125,4 +125,71 @@ class Test_Input_Renderer_Registry extends WP_UnitTestCase {
 		$this->assertIsString( $output );
 		$this->assertStringContainsString( 'hello', $output );
 	}
+
+	/** @return array<string, array{string, array<string, mixed>}> */
+	public function retained_choice_fields(): array {
+		return array(
+			'checkbox' => array( 'checkbox', array() ),
+			'palettes' => array(
+				'palettes',
+				array(
+					'multiple_allowed'        => 'on',
+					'color_width'             => '',
+					'color_height'            => '',
+					'display_circle'          => '',
+					'selected_palette_bcolor' => '',
+				),
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider retained_choice_fields
+	 *
+	 * @param string               $type  Field type.
+	 * @param array<string, mixed> $extra Extra field arguments.
+	 * @return void
+	 */
+	public function test_render_rechecks_only_the_exact_submitted_labels( string $type, array $extra ): void {
+		$options = array();
+		foreach ( array( '01', '1', '0' ) as $label ) {
+			$options[ $label ] = array(
+				'label'       => $label,
+				'price'       => '',
+				'raw'         => $label,
+				'without_tax' => '',
+				'option_id'   => 'opt_' . $label,
+			);
+		}
+
+		$html = $this->registry->render(
+			$type,
+			array(
+				'id'      => 'size',
+				'type'    => $type,
+				'name'    => 'ppom[fields][size]',
+				'title'   => 'Size',
+				'classes' => 'ppom-input',
+				'onetime' => '',
+				'taxable' => '',
+				'options' => $options,
+			) + $extra,
+			array( '1', '0' )
+		);
+
+		$checked = array();
+		foreach ( array( '01', '1', '0' ) as $label ) {
+			$this->assertSame( 1, preg_match( '/<input[^>]*value="' . $label . '"[^>]*>/', $html, $input ), $label );
+			$checked[ $label ] = false !== strpos( $input[0], 'checked' );
+		}
+
+		$this->assertSame(
+			array(
+				'01' => false,
+				'1'  => true,
+				'0'  => true,
+			),
+			$checked
+		);
+	}
 }
