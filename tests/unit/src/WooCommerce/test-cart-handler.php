@@ -1199,6 +1199,55 @@ class Test_Cart_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
+	public function test_update_cart_fees_ignores_a_hidden_matrix_named_by_a_non_string_data_name(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$meta_id = $this->insert_ppom_meta(
+			array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ),
+			$product->get_id()
+		);
+
+		$result = CartHandler::update_cart_fees(
+			array(
+				'data'         => $product,
+				'variation_id' => 0,
+				'quantity'     => 1,
+			),
+			array(
+				'ppom' => array(
+					'fields'               => array( 'id' => (string) $meta_id ),
+					'conditionally_hidden' => 'matrix',
+					'ppom_option_price'    => wp_json_encode(
+						array(
+							array(
+								'apply'     => 'matrix',
+								'data_name' => true,
+							),
+						)
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 10.0, (float) $result['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_price_matrix_chunk_matches_only_an_exact_data_name(): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$this->insert_ppom_meta(
+			array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ),
+			$product->get_id()
+		);
+
+		$this->assertSame( '', Helpers::get_price_matrix_chunk( $product, array( array( 'apply' => 'matrix', 'data_name' => true ) ), 1 ) );
+		$this->assertNotEmpty( Helpers::get_price_matrix_chunk( $product, array( array( 'apply' => 'matrix', 'data_name' => 'matrix' ) ), 1 ) );
+	}
+
+	/**
+	 * @return void
+	 */
 	public function test_update_cart_fees_prices_a_text_field_from_its_saved_price() {
 		$price = $this->legacy_line_price(
 			array( $this->build_text_field( 'engraving', 'Engraving', array( 'price' => '4' ) ) ),

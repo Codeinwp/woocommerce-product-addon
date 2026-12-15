@@ -687,7 +687,7 @@ final class Helpers {
 					foreach ( $value as $color ) {
 						foreach ( $options_filter as $option_key => $opt ) {
 
-							if ( $color == $option_key ) {
+							if ( self::is_same_option( $option_key, $color ) ) {
 								$display          = ! empty( $opt['label'] ) ? $opt['label'] : $opt['option'];
 								$selected_color[] = $display;
 								$meta_data        = array(
@@ -793,7 +793,7 @@ final class Helpers {
 
 						$option_value = stripslashes( self::wpml_translate( $option['raw'], 'PPOM' ) );
 
-						if ( $posted_value == $option_value ) {
+						if ( self::is_same_option( $option_value, $posted_value ) ) {
 							$option_price  = $option['label'];
 							$option_data[] = array(
 								'option' => $option['raw'],
@@ -1607,6 +1607,22 @@ final class Helpers {
 		return apply_filters( 'ppom_option_label', $option_label, $option, $meta, $price );
 	}
 
+
+	/**
+	 * Whether a submitted option value names a saved option, compared as exact strings.
+	 *
+	 * Integer array keys count as their string form; booleans, floats and arrays submitted never match.
+	 *
+	 * @param mixed $saved     Saved option label, key or id.
+	 * @param mixed $submitted Submitted value; decoded JSON may hold any type.
+	 *
+	 * @return bool
+	 */
+	public static function is_same_option( $saved, $submitted ): bool {
+		return is_scalar( $saved ) && ! is_bool( $saved )
+			&& ( is_string( $submitted ) || is_int( $submitted ) )
+			&& (string) $saved === (string) $submitted;
+	}
 
 	// Retrun unique option ID
 	public static function get_option_id( $option, $field_meta = null ) {
@@ -2548,11 +2564,11 @@ final class Helpers {
 				// iterecting option_prices
 				foreach ( $option_prices as $op ) {
 
-					if ( $op['apply'] != 'matrix_discount' && $op['apply'] != 'matrix' ) {
+					if ( ! isset( $op['apply'], $op['data_name'] ) || ! in_array( $op['apply'], array( 'matrix_discount', 'matrix' ), true ) ) {
 						continue;
 					}
 
-					if ( $op['data_name'] == $pm['data_name'] ) {
+					if ( $op['data_name'] === $pm['data_name'] ) {
 						$pricematrix_field = $pm;
 						break;
 					}

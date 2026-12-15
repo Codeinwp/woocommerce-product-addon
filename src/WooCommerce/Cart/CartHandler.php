@@ -1017,7 +1017,7 @@ final class CartHandler {
 		$rows   = array();
 
 		foreach ( is_array( $posted ) ? $posted : array() as $row ) {
-			if ( is_array( $row ) && isset( $row['data_name'] ) && is_scalar( $row['data_name'] ) && Helpers::is_field_hidden_in_payload( (string) $row['data_name'], $ppom ) ) {
+			if ( is_array( $row ) && isset( $row['data_name'] ) && ( ! is_string( $row['data_name'] ) || Helpers::is_field_hidden_in_payload( $row['data_name'], $ppom ) ) ) {
 				continue;
 			}
 			if ( is_array( $row ) && isset( $row['apply'] ) && in_array( $row['apply'], self::LEGACY_UNPRICED_APPLIES, true ) ) {

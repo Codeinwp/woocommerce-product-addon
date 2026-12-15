@@ -828,4 +828,88 @@ class Test_Pricing_Engine_Gaps extends PPOM_Test_Case {
 		$this->assertEqualsWithDelta( 1.80, (float) $unticked['matrix_price'], 0.0001 );
 		$this->assertEqualsWithDelta( 3.0, (float) $ticked['matrix_price'], 0.0001 );
 	}
+
+	/**
+	 * Prices the posted value of one field attached to a 10.00 product.
+	 *
+	 * @param array<string, mixed> $field Saved field definition.
+	 * @param mixed                $value Posted field value.
+	 *
+	 * @return list<float>
+	 */
+	private function posted_field_prices( array $field, $value ): array {
+		$product  = $this->create_simple_product( array( 'regular_price' => '10' ) );
+		$meta_id  = $this->insert_ppom_meta( array( $field ), $product->get_id() );
+		$quantity = 1;
+		$rows     = Engine::get_field_prices(
+			array(
+				'id'                 => (string) $meta_id,
+				$field['data_name'] => $value,
+			),
+			$product->get_id(),
+			$quantity,
+			0
+		);
+
+		return array_map( 'floatval', wp_list_pluck( $rows, 'price' ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_prices_matches_a_posted_image_by_its_exact_option_id(): void {
+		$field = array(
+			'type'      => 'image',
+			'title'     => 'Colour',
+			'data_name' => 'colour',
+			'images'    => array(
+				array( 'id' => 'red', 'title' => 'Red', 'price' => '5' ),
+				array( 'id' => 'blue', 'title' => 'Blue', 'price' => '7' ),
+			),
+		);
+
+		$chosen = $this->posted_field_prices( $field, array( (string) wp_json_encode( array( 'image_id' => '0', 'price' => '5', 'option_id' => 'red' ) ) ) );
+		$forged = $this->posted_field_prices( $field, array( (string) wp_json_encode( array( 'image_id' => '0', 'price' => '5', 'option_id' => true ) ) ) );
+
+		$this->assertSame( array( array( 5.0 ), array() ), array( $chosen, $forged ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_prices_matches_a_posted_audio_track_by_its_exact_title(): void {
+		$field = array(
+			'type'      => 'audio',
+			'title'     => 'Music',
+			'data_name' => 'music',
+			'audio'     => array(
+				array( 'id' => '11', 'title' => 'Track A', 'price' => '4' ),
+				array( 'id' => '12', 'title' => 'Track B', 'price' => '6' ),
+			),
+		);
+
+		$chosen = $this->posted_field_prices( $field, array( (string) wp_json_encode( array( 'id' => '11', 'price' => '4', 'title' => 'Track A' ) ) ) );
+		$forged = $this->posted_field_prices( $field, array( (string) wp_json_encode( array( 'id' => '11', 'price' => '4', 'title' => true ) ) ) );
+
+		$this->assertSame( array( array( 4.0 ), array() ), array( $chosen, $forged ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_get_field_prices_does_not_match_numerically_equal_option_labels(): void {
+		$prices = $this->posted_field_prices(
+			$this->build_select_field(
+				'size',
+				'Size',
+				array(
+					array( 'option' => '01', 'price' => '3', 'id' => 'zero_one' ),
+					array( 'option' => '1', 'price' => '5', 'id' => 'one' ),
+				)
+			),
+			'1'
+		);
+
+		$this->assertSame( array( 5.0 ), $prices );
+	}
 }
