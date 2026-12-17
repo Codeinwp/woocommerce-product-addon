@@ -1,3 +1,7 @@
+##### [Version 34.0.17](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.16...v34.0.17) (2026-12-17)
+
+- Enhanced security
+
 ##### [Version 34.0.16](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.15...v34.0.16) (2026-12-11)
 
 - Fixed unused-image cleanup crashing when no directory was opened
