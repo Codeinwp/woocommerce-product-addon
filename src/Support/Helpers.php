@@ -687,7 +687,7 @@ final class Helpers {
 					foreach ( $value as $color ) {
 						foreach ( $options_filter as $option_key => $opt ) {
 
-							if ( $color == $option_key ) {
+							if ( self::is_same_option( $option_key, $color ) ) {
 								$display          = ! empty( $opt['label'] ) ? $opt['label'] : $opt['option'];
 								$selected_color[] = $display;
 								$meta_data        = array(
@@ -793,7 +793,7 @@ final class Helpers {
 
 						$option_value = stripslashes( self::wpml_translate( $option['raw'], 'PPOM' ) );
 
-						if ( $posted_value == $option_value ) {
+						if ( self::is_same_option( $option_value, $posted_value ) ) {
 							$option_price  = $option['label'];
 							$option_data[] = array(
 								'option' => $option['raw'],
@@ -1152,7 +1152,7 @@ final class Helpers {
 				continue;
 			}
 
-			if ( ! empty( $field['data_name'] ) && sanitize_key( $field['data_name'] ) == $data_name ) {
+			if ( ! empty( $field['data_name'] ) && self::is_same_option( sanitize_key( $field['data_name'] ), $data_name ) ) {
 				$field_meta = $field;
 				break;
 			}
@@ -1330,7 +1330,7 @@ final class Helpers {
 			);
 			if ( in_array( $meta_type, $option_with_titles_keys ) ) {
 
-				$the_option = ! empty( $option['title'] ) ? stripslashes( $option['title'] ) : $option['id'];
+				$the_option = isset( $option['title'] ) && '' !== $option['title'] ? stripslashes( $option['title'] ) : $option['id'];
 			}
 
 			if ( $the_option != '' ) {
@@ -1608,6 +1608,22 @@ final class Helpers {
 	}
 
 
+	/**
+	 * Whether a submitted value names a saved option or field, compared as exact strings.
+	 *
+	 * Integer array keys count as their string form; booleans, floats and arrays submitted never match.
+	 *
+	 * @param mixed $saved     Saved option label, key or id, or field data name.
+	 * @param mixed $submitted Submitted value; decoded JSON may hold any type.
+	 *
+	 * @return bool
+	 */
+	public static function is_same_option( $saved, $submitted ): bool {
+		return is_scalar( $saved ) && ! is_bool( $saved )
+			&& ( is_string( $submitted ) || is_int( $submitted ) )
+			&& (string) $saved === (string) $submitted;
+	}
+
 	// Retrun unique option ID
 	public static function get_option_id( $option, $field_meta = null ) {
 
@@ -1704,7 +1720,7 @@ final class Helpers {
 		// Remove duplicates
 		$ppom_hidden_fields = array_unique( $ppom_hidden_fields );
 
-		if ( in_array( $field_name, $ppom_hidden_fields ) ) {
+		if ( in_array( (string) $field_name, $ppom_hidden_fields, true ) ) {
 
 			$ppom_is_hidden = true;
 		}
@@ -2208,7 +2224,7 @@ final class Helpers {
 		$option_price = 0;
 		foreach ( $field_meta['options'] as $option ) {
 
-			if ( isset( $option['option'] ) && $option['option'] == $option_label && isset( $option['price'] ) && $option['price'] != '' ) {
+			if ( isset( $option['option'] ) && self::is_same_option( $option['option'], $option_label ) && isset( $option['price'] ) && $option['price'] != '' ) {
 
 				$option_price = $option['price'];
 			}
@@ -2263,7 +2279,7 @@ final class Helpers {
 					foreach ( $field_meta['images'] as $option ) {
 
 						$image_id = $field_meta['data_name'] . '-' . $option['id'];
-						if ( $image_id == $option_id && isset( $option['price'] ) && $option['price'] != '' ) {
+						if ( self::is_same_option( $image_id, $option_id ) && isset( $option['price'] ) && $option['price'] != '' ) {
 							$saved_price = (string) $option['price'];
 						}
 					}
@@ -2274,7 +2290,7 @@ final class Helpers {
 				if ( isset( $field_meta['options'] ) ) {
 					foreach ( $field_meta['options'] as $option ) {
 
-						if ( $option['id'] == $option_id && isset( $option['price'] ) && $option['price'] != '' ) {
+						if ( self::is_same_option( $option['id'], $option_id ) && isset( $option['price'] ) && $option['price'] != '' ) {
 							$saved_price = (string) $option['price'];
 						}
 					}
@@ -2328,7 +2344,7 @@ final class Helpers {
 		$option_weight = 0;
 		foreach ( $field_meta['options'] as $option ) {
 
-			if ( $option['id'] == $option_id && isset( $option['weight'] ) && $option['weight'] != '' ) {
+			if ( self::is_same_option( $option['id'], $option_id ) && isset( $option['weight'] ) && $option['weight'] != '' ) {
 
 				$option_weight = floatval( $option['weight'] );
 			}
@@ -2548,11 +2564,11 @@ final class Helpers {
 				// iterecting option_prices
 				foreach ( $option_prices as $op ) {
 
-					if ( $op['apply'] != 'matrix_discount' && $op['apply'] != 'matrix' ) {
+					if ( ! isset( $op['apply'], $op['data_name'] ) || ! in_array( $op['apply'], array( 'matrix_discount', 'matrix' ), true ) ) {
 						continue;
 					}
 
-					if ( $op['data_name'] == $pm['data_name'] ) {
+					if ( $op['data_name'] === $pm['data_name'] ) {
 						$pricematrix_field = $pm;
 						break;
 					}

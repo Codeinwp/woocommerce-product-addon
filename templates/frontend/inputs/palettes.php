@@ -93,7 +93,7 @@ echo '</style>';
 
 			// Checked value selected
 			$checked_option = '';
-			if ( count( $checked_value ) > 0 && in_array( $key, $checked_value ) && ! empty( $key ) ) {
+			if ( in_array( (string) $key, $checked_value, true ) ) {
 
 				$checked_option = checked( $key, $key, false );
 			}

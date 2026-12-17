@@ -1148,4 +1148,93 @@ class Test_Cart_And_Options extends PPOM_Test_Case {
 			$this->assertStringNotContainsString( '<a', wp_kses_post( $displayed[ $key ] ), $key );
 		}
 	}
+
+	/** @return array<string, array{string}> */
+	public function meta_contexts(): array {
+		return array(
+			'cart'  => array( 'cart' ),
+			'order' => array( 'order' ),
+		);
+	}
+
+	/**
+	 * @dataProvider meta_contexts
+	 * @param string $context Meta context.
+	 * @return void
+	 */
+	public function test_make_meta_data_does_not_match_numerically_equal_option_labels( string $context ): void {
+		$product = $this->create_simple_product();
+		$options = array(
+			array( 'option' => '01', 'id' => 'zero_one' ),
+			array( 'option' => '1', 'id' => 'one' ),
+		);
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_select_field( 'size', 'Size', $options ),
+				array(
+					'type'      => 'palettes',
+					'title'     => 'Shade',
+					'data_name' => 'shade',
+					'options'   => $options,
+				),
+			),
+			$product->get_id()
+		);
+
+		$meta = ppom_make_meta_data(
+			array(
+				'data' => $product,
+				'ppom' => array(
+					'fields' => array(
+						'id'    => (string) $meta_id,
+						'size'  => '1',
+						'shade' => array( '1' ),
+					),
+				),
+			),
+			$context
+		);
+
+		$this->assertSame( array( '1', '1' ), array( $meta['size']['value'], $meta['shade']['display'] ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_add_item_meta_shows_an_unpriced_option_labelled_zero(): void {
+		$product = $this->create_simple_product();
+		$options = array(
+			array( 'option' => '0', 'price' => '', 'id' => 'zero' ),
+			array( 'option' => '1', 'price' => '', 'id' => 'one' ),
+		);
+		$meta_id = $this->insert_ppom_meta(
+			array(
+				$this->build_select_field( 'size', 'Size', $options ),
+				$this->build_checkbox_field( 'extras', 'Extras', $options ),
+			),
+			$product->get_id()
+		);
+
+		$rows = \PPOM\WooCommerce\Cart\CartHandler::add_item_meta(
+			array(),
+			array(
+				'data' => $product,
+				'ppom' => array(
+					'fields' => array(
+						'id'     => (string) $meta_id,
+						'size'   => '0',
+						'extras' => array( '0' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'Size'   => '0',
+				'Extras' => '0',
+			),
+			array_column( $rows, 'display', 'name' )
+		);
+	}
 }

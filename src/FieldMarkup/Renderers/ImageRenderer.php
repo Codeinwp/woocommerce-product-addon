@@ -152,7 +152,7 @@ final class ImageRenderer extends AbstractInputRenderer {
 							}
 						}
 					} else {
-						$checked_option = ( $image['raw'] == $default_value ? 'checked=checked' : '' );
+						$checked_option = ( \PPOM\Support\Helpers::is_same_option( $image['raw'], $default_value ) ? 'checked=checked' : '' );
 					}
 				}
 

@@ -90,7 +90,7 @@ $options = ppom_convert_options_to_key_val( $fm->options(), $field_meta, $produc
 				$selected_val = $default;
 				if ( $default_value ) {
 					foreach ( $default_value as $k => $v ) {
-						if ( $k == $label ) {
+						if ( \PPOM\Support\Helpers::is_same_option( $label, $k ) ) {
 							$selected_val = $v;
 						}
 					}

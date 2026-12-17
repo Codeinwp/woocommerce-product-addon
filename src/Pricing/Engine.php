@@ -327,7 +327,7 @@ final class Engine {
 				continue;
 			}
 
-			if ( empty( $value ) ) {
+			if ( null === $value || '' === $value || array() === $value ) {
 				continue;
 			}
 
@@ -466,7 +466,7 @@ final class Engine {
 					foreach ( $options as $option ) {
 
 						$option_raw = Helpers::wpml_translate( $option['raw'], 'PPOM' );
-						if ( $option_raw == wp_unslash( $value ) ) {
+						if ( Helpers::is_same_option( $option_raw, wp_unslash( $value ) ) ) {
 
 							$option_price   = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 							$option_percent = isset( $option['percent'] ) ? $option['percent'] : '';
@@ -496,7 +496,7 @@ final class Engine {
 							foreach ( $value as $val ) {
 
 								$option_raw = Helpers::wpml_translate( $option['raw'], 'PPOM' );
-								if ( $option_raw == wp_unslash( $val ) ) {
+								if ( Helpers::is_same_option( $option_raw, wp_unslash( $val ) ) ) {
 
 									$option_price = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 
@@ -532,7 +532,7 @@ final class Engine {
 
 							$option_raw = Helpers::wpml_translate( $option['raw'], 'PPOM' );
 
-							if ( $option_raw == $opt_label ) {
+							if ( Helpers::is_same_option( $option_raw, $opt_label ) ) {
 
 								$option_price   = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 								$option_percent = isset( $option['percent'] ) ? $option['percent'] : '';
@@ -597,7 +597,7 @@ final class Engine {
 						if ( is_array( $value ) ) {
 							foreach ( $value as $color ) {
 
-								if ( $option['raw'] == $color ) {
+								if ( Helpers::is_same_option( $option['raw'], $color ) ) {
 
 									$option_price   = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 									$option_percent = isset( $option['percent'] ) ? $option['percent'] : '';
@@ -619,7 +619,7 @@ final class Engine {
 				case 'imageselect':
 					foreach ( $options as $option ) {
 						$image_id = isset( $option['image_id'] ) ? $option['image_id'] : 0;
-						if ( $image_id == $value ) {
+						if ( Helpers::is_same_option( $image_id, $value ) ) {
 
 							$option_price = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 							if ( $option_price !== '' ) {
@@ -643,7 +643,7 @@ final class Engine {
 								$image_option_id = $images_meta['option_id'];
 
 
-								if ( $option['option_id'] == $image_option_id ) {
+								if ( Helpers::is_same_option( $option['option_id'], $image_option_id ) ) {
 
 									$option_price   = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 									$option_percent = isset( $option['percent'] ) ? $option['percent'] : '';
@@ -673,7 +673,7 @@ final class Engine {
 								$image_price = $images_meta['price'];
 								$image_title = $images_meta['title'];
 
-								if ( $option['raw'] == $image_title ) {
+								if ( Helpers::is_same_option( $option['raw'], $image_title ) ) {
 
 									$option_price   = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 									$option_percent = isset( $option['percent'] ) ? $option['percent'] : '';
@@ -718,7 +718,7 @@ final class Engine {
 								// Important: need to convert browser data into html_entity_decode
 								$val = html_entity_decode( $val );
 
-								if ( $option['raw'] == $val && $quantity > 0 ) {
+								if ( Helpers::is_same_option( $option['raw'], $val ) && $quantity > 0 ) {
 									$option_price = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 
 									$field_prices[] = self::generate_field_price( $option_price, $field_meta, $charge, $option, $quantity );
@@ -767,7 +767,7 @@ final class Engine {
 							$quantity          = intval( $quantity );
 							$quantities_total += $quantity;
 
-							if ( $option['raw'] == $val && $quantity > 0 ) {
+							if ( Helpers::is_same_option( $option['raw'], $val ) && $quantity > 0 ) {
 								$option_price = isset( $option['raw_price'] ) ? $option['raw_price'] : '';
 
 								$field_prices[] = self::generate_field_price( $option_price, $field_meta, $charge, $option, $quantity );
@@ -881,6 +881,11 @@ final class Engine {
 					break;
 
 				case 'measure':
+					// A zero measure would divide fixed matrix prices by zero.
+					if ( 0.0 === (float) $value ) {
+						break;
+					}
+
 					// var_dump($value);
 					$product_quantity    = $value;
 					$unit_price          = 0;
@@ -908,7 +913,7 @@ final class Engine {
 
 									$quantities_total += $qty;
 
-									if ( $ticket_label == $label ) {
+									if ( Helpers::is_same_option( $ticket_label, $label ) ) {
 										$ticket_price   = isset( $ticket['raw_price'] ) ? $ticket['raw_price'] : '';
 										$field_prices[] = self::generate_field_price( $ticket_price, $field_meta, $charge, $options, $qty );
 									}
