@@ -182,20 +182,18 @@ final class FieldGroupRepository {
 	 * Category and tag columns for attach UI.
 	 *
 	 * @param int $ppom_field_id Field-group ID.
-	 * @return array<string, string>
+	 * @return array{productmeta_categories: string|null, productmeta_tags: string|null}|array{}
 	 */
 	public function get_categories_tags_columns_by_id( int $ppom_field_id ): array {
-		global $wpdb;
-		$table = $this->table_name();
-		$rows  = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT productmeta_categories, productmeta_tags FROM {$table} WHERE productmeta_id = %d",
-				$ppom_field_id
-			),
-			ARRAY_A
-		);
+		$row = $this->get_row_by_productmeta_id( $ppom_field_id );
+		if ( null === $row ) {
+			return array();
+		}
 
-		return 0 < count( $rows ) && ! empty( $rows[0] ) ? $rows[0] : array();
+		return array(
+			'productmeta_categories' => isset( $row->productmeta_categories ) ? (string) $row->productmeta_categories : null,
+			'productmeta_tags'       => isset( $row->productmeta_tags ) ? (string) $row->productmeta_tags : null,
+		);
 	}
 
 	/**

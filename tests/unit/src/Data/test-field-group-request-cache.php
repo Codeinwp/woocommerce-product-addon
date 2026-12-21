@@ -231,4 +231,74 @@ class Test_Field_Group_Request_Cache extends PPOM_Test_Case {
 		}
 	}
 
+
+	public function test_field_group_editor_reads_its_row_once() {
+		// PHPUnit loads Composer before ABSPATH exists, so load the real SDK helpers now.
+		if ( ! function_exists( 'tsdk_utmify' ) ) {
+			require PPOM_PATH . '/vendor/codeinwp/themeisle-sdk/load.php';
+		}
+		$category = self::factory()->term->create_and_get( array( 'taxonomy' => 'product_cat', 'name' => 'Engraving' ) );
+		$tag = self::factory()->term->create_and_get( array( 'taxonomy' => 'product_tag', 'name' => 'Personalized' ) );
+		$id = $this->insert_ppom_meta(
+			array( $this->build_text_field( 'engraving', 'Engraving' ) ),
+			0,
+			array( 'productmeta_categories' => $category->slug, 'productmeta_tags' => serialize( array( $tag->slug ) ) )
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$screen = get_current_screen();
+		set_current_screen( 'woocommerce_page_ppom' );
+		$_GET = array( 'page' => 'ppom', 'do_meta' => 'edit', 'productmeta_id' => (string) $id );
+		$_REQUEST = $_GET;
+		$row_reads = 0;
+		$table = FieldGroupRepository::instance()->table_name();
+		$count = static function ( $query ) use ( &$row_reads, $table ) {
+			if ( 0 === stripos( ltrim( $query ), 'SELECT' ) && false !== strpos( $query, $table ) && preg_match( '/WHERE\s+productmeta_id\s*(?:=|IN\b)/i', $query ) ) {
+				++$row_reads;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count );
+		ob_start();
+		try {
+			ppom_load_template( 'admin/ppom-fields.php' );
+			$html = ob_get_contents();
+		} finally {
+			ob_end_clean();
+			remove_filter( 'query', $count );
+			$GLOBALS['current_screen'] = $screen;
+		}
+		$this->assertStringContainsString( 'ppom-admin-fields-wrapper', $html );
+		$this->assertStringContainsString( 'attach-to-categories', $html );
+		$this->assertStringContainsString( $category->name, $html );
+		$this->assertStringContainsString( $tag->name, $html );
+		$this->assertSame( 1, $row_reads, 'The editor and its attachment controls must share the full-row read.' );
+	}
+
+	public function attachment_readers() {
+		return array( 'repository' => array( 'repository' ), 'legacy' => array( 'legacy' ) );
+	}
+
+	/** @dataProvider attachment_readers */
+	public function test_attachment_readers_project_cached_rows_without_extra_queries( $reader ) {
+		$repo = FieldGroupRepository::instance();
+		foreach ( array( 'category,other', '', null ) as $category ) {
+			$id = $this->insert_ppom_meta( array(), 0, array( 'productmeta_categories' => $category, 'productmeta_tags' => $category ) );
+			$repo->get_row_by_productmeta_id( $id );
+			$reads = $this->selects;
+			$columns = 'repository' === $reader
+				? ppom_meta_repository()->get_categories_and_tags_columns( $id )
+				: $repo->get_categories_tags_columns_by_id( $id );
+			$this->assertSame( array( 'productmeta_categories' => $category, 'productmeta_tags' => $category ), $columns );
+			$this->assertSame( $reads, $this->selects );
+		}
+		$missing = $id + 100000;
+		$repo->get_row_by_productmeta_id( $missing );
+		$reads = $this->selects;
+		$columns = 'repository' === $reader
+			? ppom_meta_repository()->get_categories_and_tags_columns( $missing )
+			: $repo->get_categories_tags_columns_by_id( $missing );
+		$this->assertSame( array(), $columns );
+		$this->assertSame( $reads, $this->selects );
+	}
+
 }

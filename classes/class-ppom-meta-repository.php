@@ -29,8 +29,8 @@
  *     productmeta_tags: string|null
  * }
  * @phpstan-type PPOM_Meta_Group_Categories_Tags_Columns array{
- *     productmeta_categories?: string,
- *     productmeta_tags?: string
+ *     productmeta_categories?: string|null,
+ *     productmeta_tags?: string|null
  * }
  * @phpstan-type PPOM_Meta_Group_ColumnKey 'productmeta_id'|'productmeta_name'|'productmeta_validation'|'productmeta_disabled'|'dynamic_price_display'|'send_file_attachment'|'show_cart_thumb'|'aviary_api_key'|'productmeta_style'|'productmeta_js'|'productmeta_categories'|'productmeta_tags'|'the_meta'|'productmeta_created'
  * @phpstan-type PPOM_Meta_Group_ColumnData array<PPOM_Meta_Group_ColumnKey, mixed>
@@ -574,6 +574,11 @@ class PPOM_Meta_Repository {
 			return array();
 		}
 
+		if ( $this->wpdb === $GLOBALS['wpdb'] ) {
+			return \PPOM\Data\FieldGroupRepository::instance()->get_categories_tags_columns_by_id( $id );
+		}
+
+		// Injected connections cannot share the global repository's request cache.
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i identifier placeholder (WP 6.2+).
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
