@@ -284,20 +284,19 @@ class Test_Field_Group_Request_Cache extends PPOM_Test_Case {
 		foreach ( array( 'category,other', '', null ) as $category ) {
 			$id = $this->insert_ppom_meta( array(), 0, array( 'productmeta_categories' => $category, 'productmeta_tags' => $category ) );
 			$repo->get_row_by_productmeta_id( $id );
-			$reads = $this->selects;
-			$columns = 'repository' === $reader
-				? ppom_meta_repository()->get_categories_and_tags_columns( $id )
-				: $repo->get_categories_tags_columns_by_id( $id );
-			$this->assertSame( array( 'productmeta_categories' => $category, 'productmeta_tags' => $category ), $columns );
-			$this->assertSame( $reads, $this->selects );
+			$this->assert_attachment_columns( $reader, $id, array( 'productmeta_categories' => $category, 'productmeta_tags' => $category ) );
 		}
 		$missing = $id + 100000;
 		$repo->get_row_by_productmeta_id( $missing );
+		$this->assert_attachment_columns( $reader, $missing, array() );
+	}
+
+	private function assert_attachment_columns( $reader, $id, $expected ) {
 		$reads = $this->selects;
 		$columns = 'repository' === $reader
-			? ppom_meta_repository()->get_categories_and_tags_columns( $missing )
-			: $repo->get_categories_tags_columns_by_id( $missing );
-		$this->assertSame( array(), $columns );
+			? ppom_meta_repository()->get_categories_and_tags_columns( $id )
+			: FieldGroupRepository::instance()->get_categories_tags_columns_by_id( $id );
+		$this->assertSame( $expected, $columns );
 		$this->assertSame( $reads, $this->selects );
 	}
 
