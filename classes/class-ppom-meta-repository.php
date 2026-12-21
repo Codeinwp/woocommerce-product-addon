@@ -194,6 +194,7 @@ class PPOM_Meta_Repository {
 	 * @return void
 	 */
 	private function invalidate_aggregate_list_caches() {
+		\PPOM\Data\FieldGroupRepository::instance()->invalidate_cache( $this->table_name() );
 		$group = $this->cache_group();
 		wp_cache_delete( self::CACHE_KEY_ALL_ROWS_FULL, $group );
 		wp_cache_delete( self::CACHE_KEY_ALL_ROWS_LIST_UI, $group );
