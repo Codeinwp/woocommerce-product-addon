@@ -1141,6 +1141,20 @@ final class Helpers {
 	}
 
 	/**
+	 * Whether a visible field submits a shopper's value under a data name.
+	 *
+	 * @param array<array-key, array<string, mixed>> $fields    Saved field definitions.
+	 * @param string                                 $data_name Sanitized data name.
+	 *
+	 * @return bool
+	 */
+	public static function has_input_named( array $fields, string $data_name ): bool {
+		$field = self::field_submitting_name( $fields, $data_name );
+
+		return null !== $field && FieldVisibility::is_input( $field );
+	}
+
+	/**
 	 * Resolves a visible PPOM field definition by data name.
 	 *
 	 * A field that submits a value wins over a price matrix or layout field with the same name.

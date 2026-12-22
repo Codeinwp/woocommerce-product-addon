@@ -496,7 +496,7 @@ final class FieldVisibility {
 	private function submits_compared_value( array $source ): bool {
 		$types = array_unique( array_column( $this->definitions[ sanitize_key( $source['data_name'] ) ], 'type' ) );
 
-		// The legacy script reads a shared name as the type of its last field; a section submits its own text.
+		// The legacy script reads a shared name as the type of its last field; a cached page or custom template can still submit a section's text.
 		return $this->legacy ? 1 === count( $types ) : ! in_array( 'section', $types, true );
 	}
 

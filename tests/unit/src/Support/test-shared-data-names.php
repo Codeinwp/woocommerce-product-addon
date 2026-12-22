@@ -92,4 +92,33 @@ class Test_Shared_Data_Names extends PPOM_Test_Case {
 		$line         = \PPOM\WooCommerce\Cart\CartHandler::update_cart_fees( $line, $line );
 		$this->assertSame( 130.0, (float) $line['data']->get_price() );
 	}
+
+	/**
+	 * @dataProvider field_orders
+	 *
+	 * @param bool $first Whether the section is saved first.
+	 *
+	 * @return void
+	 */
+	public function test_section_submits_no_value_under_the_name_of_an_input( bool $first ): void {
+		$product = $this->create_simple_product();
+		$fields  = $this->ordered( $this->paid_select(), $this->build_section_field( 'materials' ), $first );
+		$fields  = array_merge( $fields, array( $this->build_section_field( 'intro' ) ) );
+		$meta_id = $this->insert_ppom_meta( $fields, $product->get_id() );
+
+		ob_start();
+		( new PPOM_Form( $product, null ) )->ppom_fields_render( $meta_id );
+		$current = (string) ob_get_clean();
+
+		// The renderer adds this filter only once, and WordPress resets hooks between tests.
+		add_filter( 'nmform_attribute_value', array( new \PPOM\FieldMarkup\AttributeAdjustmentFilter( new \PPOM\FieldMarkup\FormAttributeContext() ), 'adjust' ), 10, 3 );
+		ob_start();
+		Helpers::load_template( 'render-fields.php', array( 'ppom_settings' => array(), 'product' => $product, 'ppom_fields_meta' => $fields, 'ppom_id' => $meta_id, 'args' => null ) );
+		$legacy = (string) ob_get_clean();
+
+		foreach ( array( $current, $legacy ) as $html ) {
+			$this->assertSame( 1, substr_count( $html, 'name="ppom[fields][materials]"' ) );
+			$this->assertSame( 1, substr_count( $html, 'name="ppom[fields][intro]"' ) );
+		}
+	}
 }

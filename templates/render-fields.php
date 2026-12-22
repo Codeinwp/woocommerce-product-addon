@@ -602,7 +602,8 @@ foreach ( $ppom_fields_meta as $meta ) {
 				'id'    => $data_name,
 				'type'  => $type,
 				'label' => $field_label,
-				'name'  => "ppom[fields][{$data_name}]",
+				// Without a name it is not submitted, so it cannot replace the value of a field sharing its data name.
+				'name'  => \PPOM\Support\Helpers::has_input_named( $ppom_fields_meta, $data_name ) ? '' : "ppom[fields][{$data_name}]",
 				'html'  => $field_html,
 			);
 
