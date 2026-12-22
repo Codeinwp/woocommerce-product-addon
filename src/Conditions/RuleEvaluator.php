@@ -60,11 +60,15 @@ final class RuleEvaluator {
 	/**
 	 * Whether a saved rule holds the data its operator needs.
 	 *
-	 * @param array<string, mixed> $rule Saved rule.
+	 * @param mixed $rule Saved rule.
 	 *
 	 * @return bool
 	 */
-	public static function is_usable( array $rule ): bool {
+	public static function is_usable( $rule ): bool {
+		if ( ! is_array( $rule ) ) {
+			return false;
+		}
+
 		$has_option   = ! empty( $rule['element_values'] );
 		$has_constant = ! empty( $rule['element_constant'] );
 

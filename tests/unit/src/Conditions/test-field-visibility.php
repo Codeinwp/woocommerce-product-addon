@@ -390,4 +390,15 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 		$payload = array( 'fields' => array(), 'conditionally_hidden' => 'matrix' );
 		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
 	}
+
+	/**
+	 * @return void
+	 */
+	public function test_malformed_saved_rule_is_left_out_of_the_page(): void {
+		$conditions = $this->conditions( array( 'operators' => 'is', 'element_values' => 'Yes' ) );
+
+		$conditions['rules'][] = 'broken';
+		$field                 = $this->build_text_field( 'target', 'Target', array( 'logic' => 'on', 'conditions' => $conditions ) );
+		$this->assertStringContainsString( 'data-cond-total="1"', ppom_get_conditional_data_attributes( $field ) );
+	}
 }
