@@ -111,21 +111,21 @@ final class RuleEvaluator {
 		}
 
 		if ( 'is' === $operator || 'not' === $operator ) {
-			return ( 'is' === $operator ) === in_array( self::rule_text( $rule, 'element_values' ), $value, true );
+			return ( 'is' === $operator ) === in_array( $this->rule_text( $rule, 'element_values' ), $value, true );
 		}
 
 		return $this->legacy ? $this->matches_any_item( $rule, $value, $on_failure ) : null;
 	}
 
 	/**
-	 * Normalizes a saved or submitted value to the text the browser compares.
+	 * Text the browser reads from a saved value printed into an HTML attribute.
 	 *
-	 * @param mixed $value Saved or slashed submitted value.
+	 * @param mixed $value Saved value.
 	 *
 	 * @return string
 	 */
-	public static function text( $value ): string {
-		return is_scalar( $value ) ? html_entity_decode( wp_unslash( (string) $value ), ENT_QUOTES, 'UTF-8' ) : '';
+	public static function rendered_text( $value ): string {
+		return is_scalar( $value ) ? html_entity_decode( (string) $value, ENT_QUOTES, 'UTF-8' ) : '';
 	}
 
 	/**
@@ -156,10 +156,16 @@ final class RuleEvaluator {
 	 *
 	 * @return string
 	 */
-	private static function rule_text( array $rule, string $key ): string {
+	private function rule_text( array $rule, string $key ): string {
 		$text = isset( $rule[ $key ] ) && is_scalar( $rule[ $key ] ) ? (string) $rule[ $key ] : '';
+		if ( '' === $text ) {
+			return '';
+		}
 
-		return '' === $text ? '' : self::text( wp_slash( (string) Helpers::wpml_translate( $text, 'PPOM' ) ) );
+		$text = (string) Helpers::wpml_translate( $text, 'PPOM' );
+
+		// The legacy script gets its rules as script data, which keeps entities.
+		return $this->legacy ? $text : self::rendered_text( $text );
 	}
 
 	/**
@@ -228,8 +234,8 @@ final class RuleEvaluator {
 	 * @return bool|null Null for a regular expression PHP cannot run.
 	 */
 	private function compare( string $operator, ?string $value, array $rule, bool $on_failure ): ?bool {
-		$constant = self::rule_text( $rule, 'element_constant' );
-		$option   = self::rule_text( $rule, 'element_values' );
+		$constant = $this->rule_text( $rule, 'element_constant' );
+		$option   = $this->rule_text( $rule, 'element_values' );
 		$expected = '' !== $option ? $option : $constant;
 
 		switch ( $operator ) {
@@ -271,7 +277,7 @@ final class RuleEvaluator {
 			case 'between':
 				return self::is_between( $number, $rule );
 			case 'number-multiplier':
-				return 0.0 === fmod( $number, self::number( self::rule_text( $rule, 'element_constant' ) ) );
+				return 0.0 === fmod( $number, self::number( $this->rule_text( $rule, 'element_constant' ) ) );
 			case 'even-number':
 				return 0.0 === fmod( $number, 2 );
 			case 'odd-number':
@@ -290,8 +296,8 @@ final class RuleEvaluator {
 	private static function is_between( float $number, array $rule ): bool {
 		$interval = is_array( $rule['cond-between-interval'] ?? null ) ? $rule['cond-between-interval'] : array();
 
-		return $number >= self::number( self::text( $interval['from'] ?? '' ) )
-			&& $number <= self::number( self::text( $interval['to'] ?? '' ) );
+		return $number >= self::number( self::rendered_text( $interval['from'] ?? '' ) )
+			&& $number <= self::number( self::rendered_text( $interval['to'] ?? '' ) );
 	}
 
 	/**

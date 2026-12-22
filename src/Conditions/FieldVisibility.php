@@ -340,12 +340,23 @@ final class FieldVisibility {
 			return $this->legacy && 'image' === $type ? $labels : ( $labels[0] ?? null );
 		}
 
-		$values = array_map( array( RuleEvaluator::class, 'text' ), array_values( (array) $submitted ) );
+		$values = array_map( array( self::class, 'submitted_text' ), array_values( (array) $submitted ) );
 		if ( 'checkbox' === $type ) {
 			return $values;
 		}
 
 		return $values[0] ?? ( in_array( $type, array( 'select', 'radio', 'switcher' ), true ) ? null : '' );
+	}
+
+	/**
+	 * Text of a submitted value, exactly as the browser compares it.
+	 *
+	 * @param mixed $value Slashed submitted value.
+	 *
+	 * @return string
+	 */
+	private static function submitted_text( $value ): string {
+		return is_scalar( $value ) ? wp_unslash( (string) $value ) : '';
 	}
 
 	/**
@@ -358,6 +369,6 @@ final class FieldVisibility {
 	private static function image_label( array $image ): string {
 		$title = isset( $image['title'] ) && is_scalar( $image['title'] ) ? (string) $image['title'] : '';
 
-		return RuleEvaluator::text( '' !== $title ? $title : ( $image['id'] ?? '' ) );
+		return RuleEvaluator::rendered_text( wp_unslash( '' !== $title ? $title : ( $image['id'] ?? '' ) ) );
 	}
 }

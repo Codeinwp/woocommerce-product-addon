@@ -89,6 +89,7 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 			'unlicensed contains'   => array( 'text', array( 'operators' => 'contains', 'element_constant' => 'Yes' ), 'Yes', false ),
 			'quote slashed'         => array( 'select', array( 'operators' => 'is', 'element_values' => '5" pipe' ), '5\" pipe', true ),
 			'saved entity'          => array( 'select', array( 'operators' => 'is', 'element_values' => 'A &amp; B' ), 'A & B', true ),
+			'typed entity stays'    => array( 'text', array( 'operators' => 'is', 'element_values' => "Larry's" ), 'Larry&#039;s', false ),
 			'trailing space stays'  => array( 'text', $is, 'Yes ', false ),
 		);
 	}
@@ -289,6 +290,19 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 
 		$this->assertSame( $payload, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 ) );
 		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
+	}
+
+	/**
+	 * Legacy rules reach the script as data, not through an HTML attribute.
+	 *
+	 * @return void
+	 */
+	public function test_legacy_script_compares_saved_entities_as_written(): void {
+		$this->set_ppom_option( 'ppom_new_conditions', 'yes' );
+		$source = $this->build_select_field( 'source', 'Source', array( array( 'option' => 'A &amp; B' ) ) );
+		$rule   = $this->conditions( array( 'operators' => 'is', 'element_values' => 'A &amp; B' ) );
+
+		$this->assertSame( 'target', $this->verified_list( $source, $rule, array( 'source' => 'A & B' ) ) );
 	}
 
 	/**
