@@ -5,6 +5,7 @@
  * @package ppom-pro
  */
 
+use PPOM\WooCommerce\Cart\CartHandler;
 use PPOM\WooCommerce\Product\ProductHandler;
 
 /**
@@ -249,6 +250,26 @@ class Test_Product_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
+	public function test_required_upload_ignores_a_forged_hide_of_a_shown_field(): void {
+		// Browser validation leaves only the upload check on the server.
+		$this->set_ppom_option( 'ppom_enable_client_validation', 'yes' );
+		$product_id = $this->create_simple_product()->get_id();
+		$design     = $this->revealed_by_yes( $this->build_file_field( 'design_file', 'Design', array( 'required' => 'on' ) ) );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $design ), $product_id );
+
+		$foreign = array( array( 'org' => 'someone-else.bbb222.png' ) );
+		foreach ( array( array(), array( 'design_file' => $foreign ) ) as $upload ) {
+			$_POST['ppom'] = array( 'fields' => array_merge( array( 'reveal' => 'Yes' ), $upload ), 'conditionally_hidden' => 'design_file' );
+			$this->assertFalse( ProductHandler::validate_product( true, $product_id, 1 ) );
+		}
+
+		$_POST['ppom']['fields']['reveal'] = 'No';
+		$this->assertTrue( ProductHandler::validate_product( true, $product_id, 1 ) );
+	}
+
+	/**
+	 * @return void
+	 */
 	public function test_woopayments_express_buttons_unsupported_for_ppom_products() {
 		$ppom_product = $this->create_simple_product();
 		$this->insert_ppom_meta( array( $this->build_text_field( 'engraving', 'Engraving' ) ), $ppom_product->get_id() );
@@ -403,6 +424,254 @@ class Test_Product_Handler extends PPOM_Test_Case {
 			'conditionally_hidden' => 'engraving',
 		);
 		$this->assertSame( 201, $this->store_api_add_item( $product->get_id(), $hidden )->get_status() );
+	}
+
+	/**
+	 * A $100 product whose required $30 material is shown once Reveal is Yes.
+	 *
+	 * @param string $ajax_validation Whether the group validates over AJAX: yes or no.
+	 *
+	 * @return WC_Product
+	 */
+	private function create_product_with_conditional_paid_field( string $ajax_validation = 'no' ) {
+		$product  = $this->create_simple_product( array( 'regular_price' => '100', 'virtual' => true ) );
+		$material = $this->build_select_field( 'materials', 'Materials', array( array( 'option' => 'Oak', 'price' => '30' ) ), array( 'required' => 'on' ) );
+		$this->insert_ppom_meta(
+			array( $this->build_reveal_field(), $this->revealed_by_yes( $material ) ),
+			$product->get_id(),
+			array( 'productmeta_validation' => $ajax_validation )
+		);
+		$this->initialize_woocommerce_checkout_context();
+
+		return $product;
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_store_api_add_item_rejects_a_forged_hide_of_a_shown_conditional_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$response = $this->store_api_add_item( $product->get_id(), array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'Materials is a required field', $response->get_data()['message'] );
+
+		$hidden = array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' );
+		$this->assertSame( 201, $this->store_api_add_item( $product->get_id(), $hidden )->get_status() );
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public function ajax_validation_modes(): array {
+		return array( 'server' => array( 'no' ), 'ajax' => array( 'yes' ) );
+	}
+
+	/**
+	 * @dataProvider ajax_validation_modes
+	 *
+	 * @param string $mode Whether the group validates over AJAX.
+	 *
+	 * @return void
+	 */
+	public function test_form_add_rejects_a_forged_hide_of_a_shown_conditional_field( string $mode ): void {
+		$product = $this->create_product_with_conditional_paid_field( $mode );
+
+		$forged = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertFalse( $forged );
+		$this->assertTrue( wc_has_notice( 'Materials is a required field', 'error' ) );
+
+		wc_clear_notices();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertNotFalse( $key );
+		WC()->cart->calculate_totals();
+		$this->assertSame( 100.0, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_validation_rejects_a_forged_hide_of_a_shown_conditional_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$_POST['ppom'] = array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' );
+		$this->assertFalse( ppom_check_validation( $product->get_id(), $_POST ) );
+
+		wc_clear_notices();
+		$_POST['ppom']['fields']['reveal'] = 'No';
+		$this->assertTrue( ppom_check_validation( $product->get_id(), $_POST ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_forged_hide_does_not_remove_the_price_or_order_value_of_a_submitted_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'Yes', 'materials' => 'Oak' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertNotFalse( $key );
+		WC()->cart->calculate_totals();
+		$this->assertSame( 130.0, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+
+		$saved = $this->get_first_order_item( $this->create_order_from_real_cart() )->get_meta( '_ppom_fields', true );
+		$this->assertSame( 'Oak', $saved['fields']['materials'] );
+	}
+
+	/**
+	 * @return array<string, array{array<string, string>, bool, float}>
+	 */
+	public function stored_hidden_lists(): array {
+		return array(
+			'forged, no value' => array( array( 'reveal' => 'Yes' ), false, 100.0 ),
+			'forged, value'    => array( array( 'reveal' => 'Yes', 'materials' => 'Oak' ), true, 130.0 ),
+			'genuine'          => array( array( 'reveal' => 'No' ), true, 100.0 ),
+		);
+	}
+
+	/**
+	 * A line stored before the server checked hidden lists carries no marker.
+	 *
+	 * @dataProvider stored_hidden_lists
+	 *
+	 * @param array<string, string> $fields   Stored field values.
+	 * @param bool                  $accepted Whether checkout accepts the line.
+	 * @param float                 $price    Expected line price.
+	 *
+	 * @return void
+	 */
+	public function test_checkout_checks_a_hidden_list_stored_before_the_update( array $fields, bool $accepted, float $price ): void {
+		$product = $this->create_product_with_conditional_paid_field();
+		$key     = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertIsString( $key );
+		$stored = WC()->cart->get_cart_item( $key );
+		unset( $stored['data'], $stored['ppom_hidden_list_verified'] );
+		$stored['ppom'] = array( 'fields' => $fields, 'conditionally_hidden' => 'materials' );
+		$_POST          = array();
+
+		$line = $this->restore_cart_line( $key, $stored );
+		$this->assertSame( $price, (float) $line['data']->get_price() );
+		WC()->checkout()->check_cart_items();
+		$this->assertSame( ! $accepted, wc_has_notice( 'Materials is a required field', 'error' ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_legacy_price_of_a_restored_line_uses_the_checked_hidden_list(): void {
+		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
+		$product = $this->create_product_with_conditional_paid_field();
+		$meta_id = (string) get_post_meta( $product->get_id(), PPOM_PRODUCT_META_KEY, true );
+		$stored  = array(
+			'product_id' => $product->get_id(),
+			'quantity'   => 1,
+			'ppom'       => array( 'fields' => array( 'id' => $meta_id, 'reveal' => 'Yes', 'materials' => 'Oak' ), 'conditionally_hidden' => 'materials' ),
+		);
+
+		$line = CartHandler::verify_line_hidden_list( array_merge( $stored, array( 'data' => $product ) ) );
+		$line = CartHandler::update_cart_fees( $line, $stored );
+		$this->assertSame( 130.0, (float) $line['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_checked_line_keeps_its_hidden_list_when_the_conditions_change(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+		$key     = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertIsString( $key );
+		$stored = WC()->cart->get_cart_item( $key );
+		unset( $stored['data'] );
+		$stored['ppom']['fields']['reveal'] = 'Yes';
+
+		$this->assertSame( 'materials', $this->restore_cart_line( $key, $stored )['ppom']['conditionally_hidden'] );
+	}
+
+	/**
+	 * @param string               $key    Cart item key.
+	 * @param array<string, mixed> $stored Session cart line.
+	 *
+	 * @return array<string, mixed> The loaded line, with totals calculated.
+	 */
+	private function restore_cart_line( string $key, array $stored ): array {
+		WC()->cart->empty_cart();
+		WC()->session->set( 'cart', array( $key => $stored ) );
+		$session = new WC_Cart_Session( WC()->cart );
+		$session->get_cart_from_session();
+		WC()->cart->calculate_totals();
+		wc_clear_notices();
+
+		return WC()->cart->get_cart_item( $key );
+	}
+
+	/**
+	 * A hidden repeat is not charged, so its value cannot stand in for the shown field.
+	 *
+	 * @return void
+	 */
+	public function test_value_of_a_hidden_repeat_does_not_satisfy_the_shown_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$key = $this->add_product_to_real_cart(
+			$product->get_id(),
+			array(
+				'fields'               => array( 'reveal' => 'Yes', 'reveal__clone_1' => 'No', 'materials__clone_1' => 'Oak' ),
+				'conditionally_hidden' => 'materials__clone_1',
+			)
+		);
+		$this->assertFalse( $key );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_reorder_drops_a_forged_hide_saved_on_the_order(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+		$item    = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$payload = array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' );
+
+		$forged = ppom_retain_owned_reorder_files( array( 'ppom' => $payload ), $item );
+		$this->assertSame( '', $forged['ppom']['conditionally_hidden'] );
+
+		$payload['fields']['reveal'] = 'No';
+		$genuine                     = ppom_retain_owned_reorder_files( array( 'ppom' => $payload ), $item );
+		$this->assertSame( 'materials', $genuine['ppom']['conditionally_hidden'] );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_cart_quantity_ignores_a_forged_hide_of_priced_quantities(): void {
+		$product = $this->create_simple_product();
+		$sizes   = $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Large', 'price' => '5' ) ) );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $sizes ) ), $product->get_id() );
+
+		$_POST['ppom'] = array( 'fields' => array( 'reveal' => 'Yes', 'sizes' => array( 'Large' => '3' ) ), 'conditionally_hidden' => 'sizes' );
+		$this->assertTrue( ppom_reset_cart_quantity_to_one( $product->get_id() ) );
+
+		$_POST['ppom'] = array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'sizes' );
+		$this->assertFalse( ppom_reset_cart_quantity_to_one( $product->get_id() ) );
+	}
+
+	/**
+	 * Order meta is stored without the slashes a posted payload has.
+	 *
+	 * @return void
+	 */
+	public function test_reorder_reads_a_saved_image_with_a_quote_in_its_label(): void {
+		$product = $this->create_simple_product();
+		$image   = array( 'type' => 'image', 'title' => 'Pipe', 'data_name' => 'pipe', 'images' => array( array( 'id' => '7', 'title' => '5" pipe' ) ) );
+		$note    = $this->revealed_by_yes( $this->build_text_field( 'note', 'Note' ) );
+
+		$note['conditions']['rules'] = array( array( 'elements' => 'pipe', 'operators' => 'is', 'element_values' => '5" pipe' ) );
+		$this->insert_ppom_meta( array( $image, $note ), $product->get_id() );
+
+		$item = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$fields = array( 'pipe' => array( (string) wp_json_encode( array( 'image_id' => '7', 'title' => '5" pipe' ) ) ) );
+		$data   = ppom_retain_owned_reorder_files( array( 'ppom' => array( 'fields' => $fields, 'conditionally_hidden' => 'note' ) ), $item );
+
+		$this->assertSame( array( 'fields' => $fields, 'conditionally_hidden' => '' ), $data['ppom'] );
 	}
 
 	/**

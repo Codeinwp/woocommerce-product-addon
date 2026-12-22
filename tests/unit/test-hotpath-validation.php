@@ -84,8 +84,24 @@ class Test_Hotpath_Validation extends PPOM_Test_Case {
 	}
 
 	/**
-	 * A required field that the client reports as conditionally hidden must
-	 * NOT block add-to-cart — required state is bypassed for hidden fields.
+	 * @return void
+	 */
+	public function testRequiredFieldWithoutConditionsCannotBeReportedAsHidden(): void {
+		$product = $this->create_simple_product();
+		$this->insert_ppom_meta( array( $this->build_text_field( 'engraving', 'Engraving', array( 'required' => 'on' ) ) ), $product->get_id() );
+
+		$_POST['ppom'] = array(
+			'fields'               => array( 'engraving' => '' ),
+			'conditionally_hidden' => 'engraving',
+		);
+
+		$this->assertFalse( ppom_check_validation( $product->get_id(), $_POST ) );
+		$this->assertTrue( wc_has_notice( 'Engraving is a required field', 'error' ) );
+	}
+
+	/**
+	 * A required field that its conditions hide must NOT block add-to-cart —
+	 * required state is bypassed for hidden fields.
 	 *
 	 * @return void
 	 */
@@ -94,17 +110,17 @@ class Test_Hotpath_Validation extends PPOM_Test_Case {
 
 		$this->insert_ppom_meta(
 			array(
-				$this->build_text_field(
-					'engraving',
-					'Engraving',
-					array( 'required' => 'on' )
-				),
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_text_field( 'engraving', 'Engraving', array( 'required' => 'on' ) ) ),
 			),
 			$product->get_id()
 		);
 
 		$_POST['ppom'] = array(
-			'fields'               => array( 'engraving' => '' ),
+			'fields'               => array(
+				'reveal'    => 'No',
+				'engraving' => '',
+			),
 			'conditionally_hidden' => 'engraving',
 		);
 

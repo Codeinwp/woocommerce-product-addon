@@ -14,9 +14,12 @@ namespace PPOM\Support;
 
 use PPOM_Meta;
 use PPOM\Arrays\Settings;
+use PPOM\Conditions\FieldVisibility;
+use PPOM\Conditions\RuleEvaluator;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
 use PPOM\Pricing\Engine;
+use PPOM\WooCommerce\Product\ProductHandler;
 
 /**
  * @internal
@@ -1115,7 +1118,46 @@ final class Helpers {
 	// Field lookup.
 
 	/**
+	 * Visible field that submits a data name, or the first other field using that name.
+	 *
+	 * @param array<array-key, array<string, mixed>> $fields    Saved field definitions.
+	 * @param mixed                                  $data_name Data name from a request or stored payload.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private static function field_submitting_name( array $fields, $data_name ): ?array {
+		$found = null;
+		foreach ( $fields as $field ) {
+			if ( empty( $field['data_name'] ) || ! self::is_same_option( sanitize_key( $field['data_name'] ), $data_name ) || ! self::is_field_visible( $field ) ) {
+				continue;
+			}
+			if ( FieldVisibility::is_input( $field ) ) {
+				return $field;
+			}
+			$found = $found ?? $field;
+		}
+
+		return $found;
+	}
+
+	/**
+	 * Whether a visible field submits a shopper's value under a data name.
+	 *
+	 * @param array<array-key, array<string, mixed>> $fields    Saved field definitions.
+	 * @param string                                 $data_name Sanitized data name.
+	 *
+	 * @return bool
+	 */
+	public static function has_input_named( array $fields, string $data_name ): bool {
+		$field = self::field_submitting_name( $fields, $data_name );
+
+		return null !== $field && FieldVisibility::is_input( $field );
+	}
+
+	/**
 	 * Resolves a visible PPOM field definition by data name.
+	 *
+	 * A field that submits a value wins over a price matrix or layout field with the same name.
 	 *
 	 * @param int                   $product_id          Product ID.
 	 * @param string                $original_data_name Field data name from the request or stored payload.
@@ -1145,18 +1187,7 @@ final class Helpers {
 		// self::pa($ppom_fields);
 		$data_name = apply_filters( 'ppom_get_field_by_dataname_dataname', $original_data_name, $ppom );
 
-		$field_meta = '';
-		foreach ( $ppom_fields as $field ) {
-
-			if ( ! self::is_field_visible( $field ) ) {
-				continue;
-			}
-
-			if ( ! empty( $field['data_name'] ) && self::is_same_option( sanitize_key( $field['data_name'] ), $data_name ) ) {
-				$field_meta = $field;
-				break;
-			}
-		}
+		$field_meta = self::field_submitting_name( $ppom_fields, $data_name ) ?? '';
 
 		// Keep the apply_filters call has wrong param (released with v32.0.0)
 		if ( self::pro_is_installed() && self::check_pro_compatibility( 'cond_field_repeat' ) && ! self::check_pro_compatibility( 'pgfbdfm_wp_filter_param_fix' ) ) {
@@ -1875,6 +1906,41 @@ final class Helpers {
 	}
 
 	/**
+	 * Data names whose value comes from a group that is inactive for a variation.
+	 *
+	 * @param array<array-key, array<string, mixed>> $fields       Saved field definitions.
+	 * @param int                                    $product_id   Parent product ID.
+	 * @param int                                    $variation_id Selected WooCommerce variation ID.
+	 *
+	 * @return array<string, true>
+	 */
+	private static function inactive_datanames( array $fields, int $product_id, int $variation_id ): array {
+		$owners = array();
+		foreach ( $fields as $field ) {
+			if ( empty( $field['data_name'] ) ) {
+				continue;
+			}
+
+			$ppom_id   = isset( $field['ppom_id'] ) ? absint( $field['ppom_id'] ) : 0;
+			$is_active = $ppom_id <= 0 || self::is_meta_group_active_for_variation( $product_id, $ppom_id, $variation_id );
+			$data_name = sanitize_key( $field['data_name'] );
+			$owner     = array( FieldVisibility::is_input( $field ), $is_active );
+
+			// An input owns the value of a shared name; among equals, the active field does.
+			$owners[ $data_name ] = max( $owners[ $data_name ] ?? $owner, $owner );
+		}
+
+		$inactive = array();
+		foreach ( $owners as $data_name => $owner ) {
+			if ( ! $owner[1] ) {
+				$inactive[ $data_name ] = true;
+			}
+		}
+
+		return $inactive;
+	}
+
+	/**
 	 * Filters posted PPOM field values to the groups active for a variation.
 	 *
 	 * @param array<string, mixed> $posted_fields Posted ppom[fields] payload.
@@ -1888,17 +1954,7 @@ final class Helpers {
 			return $posted_fields;
 		}
 
-		$inactive_datanames = array();
-		foreach ( $ppom->fields as $field ) {
-			$ppom_id = isset( $field['ppom_id'] ) ? absint( $field['ppom_id'] ) : 0;
-			if ( $ppom_id <= 0 || self::is_meta_group_active_for_variation( $product_id, $ppom_id, $variation_id ) ) {
-				continue;
-			}
-
-			if ( ! empty( $field['data_name'] ) ) {
-				$inactive_datanames[ sanitize_key( $field['data_name'] ) ] = true;
-			}
-		}
+		$inactive_datanames = self::inactive_datanames( $ppom->fields, (int) $product_id, (int) $variation_id );
 
 		foreach ( array_keys( $posted_fields ) as $data_name ) {
 			if ( 'id' === $data_name ) {
@@ -1929,6 +1985,39 @@ final class Helpers {
 	}
 
 	/**
+	 * Removes the price rows of inactive fields and price matrices.
+	 *
+	 * @param string          $option_prices Posted `ppom_option_price` JSON, slashed.
+	 * @param array<string>   $fields        Data names whose posted value was removed.
+	 * @param list<array-key> $matrices      Data names used only by inactive price matrices.
+	 *
+	 * @return string The posted JSON when no row is removed, otherwise unslashed JSON of the kept rows.
+	 */
+	private static function without_inactive_price_rows( string $option_prices, array $fields, array $matrices ): string {
+		$rows = json_decode( wp_unslash( $option_prices ), true );
+		if ( ! is_array( $rows ) ) {
+			return $option_prices;
+		}
+
+		$kept = array_filter(
+			$rows,
+			static function ( $row ) use ( $fields, $matrices ): bool {
+				if ( ! is_array( $row ) || empty( $row['data_name'] ) ) {
+					return true;
+				}
+
+				$inactive = in_array( $row['apply'] ?? '', FieldVisibility::MATRIX_APPLIES, true ) ? $matrices : $fields;
+
+				return ! in_array( sanitize_key( $row['data_name'] ), array_map( 'strval', $inactive ), true );
+			}
+		);
+
+		$encoded = count( $kept ) < count( $rows ) ? wp_json_encode( array_values( $kept ) ) : false;
+
+		return false === $encoded ? $option_prices : $encoded;
+	}
+
+	/**
 	 * Filters a full PPOM payload to the groups active for a variation.
 	 *
 	 * @param array<string, mixed> $ppom_payload Posted ppom payload.
@@ -1945,32 +2034,11 @@ final class Helpers {
 		$ppom_payload['fields'] = self::filter_posted_ppom_fields_by_active_variation( $ppom_payload['fields'], $product_id, $variation_id );
 		$inactive_datanames     = array_diff( array_keys( $original_fields ), array_keys( $ppom_payload['fields'] ) );
 
-		if ( ! empty( $inactive_datanames ) && ! empty( $ppom_payload['ppom_option_price'] ) ) {
-			$option_prices = json_decode( wp_unslash( $ppom_payload['ppom_option_price'] ), true );
-			if ( is_array( $option_prices ) ) {
-				$inactive_map = array();
-				foreach ( $inactive_datanames as $data_name ) {
-					$inactive_map[ sanitize_key( $data_name ) ] = true;
-				}
+		if ( ! empty( $ppom_payload['ppom_option_price'] ) && is_string( $ppom_payload['ppom_option_price'] ) ) {
+			$matrices          = array_filter( (array) self::has_field_by_type( $product_id, 'pricematrix' ), 'is_array' );
+			$inactive_matrices = self::inactive_datanames( $matrices, (int) $product_id, (int) $variation_id );
 
-				$option_prices = array_values(
-					array_filter(
-						$option_prices,
-						function ( $option ) use ( $inactive_map ) {
-							if ( ! is_array( $option ) || empty( $option['data_name'] ) ) {
-								return true;
-							}
-
-							return ! isset( $inactive_map[ sanitize_key( $option['data_name'] ) ] );
-						}
-					)
-				);
-
-				$encoded_option_prices = wp_json_encode( $option_prices );
-				if ( false !== $encoded_option_prices ) {
-					$ppom_payload['ppom_option_price'] = $encoded_option_prices;
-				}
-			}
+			$ppom_payload['ppom_option_price'] = self::without_inactive_price_rows( $ppom_payload['ppom_option_price'], array_map( 'sanitize_key', $inactive_datanames ), array_keys( $inactive_matrices ) );
 		}
 
 		return $ppom_payload;
@@ -1983,7 +2051,7 @@ final class Helpers {
 		if ( isset( $cart_item['ppom']['ppom_pricematrix'] ) ) {
 			$matrix       = (array) json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
 			$last_range   = end( $matrix );
-			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && self::is_field_hidden_in_payload( (string) $last_range->data_name, $cart_item['ppom'] ) ) {
+			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && FieldVisibility::is_matrix_hidden( (string) $last_range->data_name, $cart_item['ppom'], (int) ( $cart_item['product_id'] ?? 0 ) ) ) {
 				return null;
 			}
 			$qty_ranges   = explode( '-', $last_range->raw );
@@ -2545,39 +2613,57 @@ final class Helpers {
 		return apply_filters( 'ppom_woocommerce_price', $formatted_price );
 	}
 
-	// If price set by pricematrix in cart return matrix
-	public static function get_price_matrix_chunk( $product, $option_prices, $ppom_item_order_qty ) {
+	/**
+	 * Last price matrix that a legacy option price row names.
+	 *
+	 * @param array<array-key, array<string, mixed>>      $matrices      Saved price matrices.
+	 * @param array<array-key, array<string, mixed>>|null $option_prices Legacy option price rows.
+	 *
+	 * @return array<string, mixed> Matrix field definition, or an empty array.
+	 */
+	private static function legacy_selected_matrix( array $matrices, $option_prices ): array {
+		$names = array();
+		foreach ( (array) $option_prices as $row ) {
+			if ( isset( $row['apply'], $row['data_name'] ) && in_array( $row['apply'], FieldVisibility::MATRIX_APPLIES, true ) ) {
+				$names[] = $row['data_name'];
+			}
+		}
+
+		foreach ( array_reverse( $matrices ) as $matrix ) {
+			if ( in_array( $matrix['data_name'], $names, true ) ) {
+				return $matrix;
+			}
+		}
+
+		return array();
+	}
+
+	/**
+	 * Resolves the price matrix range that a legacy cart line selected.
+	 *
+	 * @param \WC_Product                      $product             Product the line is priced from.
+	 * @param array<array<string, mixed>>|null $option_prices       Legacy option price rows.
+	 * @param float|int                        $ppom_item_order_qty Quantity that picks the range.
+	 * @param array<string, mixed>|null        $ppom                Cart line payload, or null to consider every matrix.
+	 *
+	 * @return array<string, mixed>|string
+	 */
+	public static function get_price_matrix_chunk( $product, $option_prices, $ppom_item_order_qty, ?array $ppom = null ) {
 
 		$matrix_found = '';
 
 		$pricematrix_field = self::has_field_by_type( self::get_product_id( $product ), 'pricematrix' );
 		// self::pa($pricematrix_field);
 
+		if ( $pricematrix_field && null !== $ppom ) {
+			$pricematrix_field = FieldVisibility::shown_matrices( $pricematrix_field, $ppom, (int) self::get_product_id( $product ) );
+		}
+
 		if ( ! $pricematrix_field ) {
 			return $matrix_found;
 		}
 
-		if ( count( $pricematrix_field ) > 0 ) {
-
-			foreach ( $pricematrix_field as $pm ) {
-
-				// iterecting option_prices
-				foreach ( $option_prices as $op ) {
-
-					if ( ! isset( $op['apply'], $op['data_name'] ) || ! in_array( $op['apply'], array( 'matrix_discount', 'matrix' ), true ) ) {
-						continue;
-					}
-
-					if ( $op['data_name'] === $pm['data_name'] ) {
-						$pricematrix_field = $pm;
-						break;
-					}
-				}
-			}
-
-			// $pricematrix_field = $pricematrix_field[0];
-			$matrix_found = self::extract_matrix_by_quantity( $pricematrix_field, $product, $ppom_item_order_qty );
-		}
+		$matrix_found = self::extract_matrix_by_quantity( self::legacy_selected_matrix( $pricematrix_field, $option_prices ), $product, $ppom_item_order_qty );
 
 		return apply_filters( 'ppom_price_matrix_found_in_cart', $matrix_found, $product, $option_prices );
 	}
@@ -2858,26 +2944,36 @@ final class Helpers {
 			return $reset_qty;
 		}
 
+		$variation_id = isset( $_POST['variation_id'] ) ? absint( $_POST['variation_id'] ) : 0;
+		$payload      = ProductHandler::posted_payload( (int) $product_id, $variation_id );
 		$fields_found = array();
 		foreach ( $ppom->fields as $field ) {
 
-			if ( ! isset( $field['type'] ) || self::is_field_hidden_by_condition( $field['data_name'] ?? '' ) ) {
+			if ( ! isset( $field['type'] ) || self::is_field_hidden_in_payload( (string) ( $field['data_name'] ?? '' ), $payload ) ) {
 				continue;
 			}
 
-			// quantities input checking
-			$unlinked = isset( $field['unlink_order_qty'] ) ? true : false;
-
-			if ( $field['type'] == 'vm' ||
-			( $field['type'] == 'quantities' && Engine::is_field_has_price( $field ) && ! $unlinked ) ||
-			( $field['type'] == 'vqmatrix' && Engine::is_field_has_price( $field ) )
-			) {
-
+			if ( self::field_prices_its_own_quantity( $field ) ) {
 				$reset_qty = true;
 			}
 		}
 
 		return apply_filters( 'ppom_reset_cart_quantity_to_one', $reset_qty, $product_id );
+	}
+
+	/**
+	 * Whether a field charges for its own quantities, so the cart line stays at one.
+	 *
+	 * @param array<string, mixed> $field Saved field definition with a type.
+	 *
+	 * @return bool
+	 */
+	private static function field_prices_its_own_quantity( array $field ): bool {
+		if ( 'quantities' === $field['type'] ) {
+			return ! isset( $field['unlink_order_qty'] ) && Engine::is_field_has_price( $field );
+		}
+
+		return 'vm' === $field['type'] || ( 'vqmatrix' === $field['type'] && Engine::is_field_has_price( $field ) );
 	}
 
 	// Attachhing PPOM Meta with product helper function
@@ -2965,36 +3061,7 @@ final class Helpers {
 			$bound      = isset( $conditions['bound'] ) ? self::wpml_translate( $conditions['bound'], 'PPOM' ) : '';
 			$visibility = isset( $conditions['visibility'] ) ? self::wpml_translate( $conditions['visibility'], 'PPOM' ) : '';
 
-			$conditions['rules'] = array_filter(
-				$conditions['rules'],
-				function ( $rule ) {
-					if ( empty( $rule['operators'] ) || ! is_string( $rule['operators'] ) ) {
-						return ! empty( $rule['element_values'] );
-					}
-
-					if ( in_array( $rule['operators'], array( 'any', 'empty', 'even-number', 'odd-number', 'regex' ) ) ) {
-						return true;
-					}
-
-					if ( in_array( $rule['operators'], array( 'number-multiplier', 'regex', 'contains', 'not-contains' ) ) ) {
-						return ! empty( $rule['element_constant'] );
-					}
-
-					if ( in_array( $rule['operators'], array( 'greater than', 'less than', 'is', 'not' ) ) ) {
-						return ! empty( $rule['element_constant'] ) || ! empty( $rule['element_values'] );
-					}
-
-					if ( 'between' === $rule['operators'] ) {
-						return (
-							! empty( $rule['cond-between-interval'] ) && is_array( $rule['cond-between-interval'] )
-							&& isset( $rule['cond-between-interval']['to'] )
-							&& isset( $rule['cond-between-interval']['from'] )
-						);
-					}
-
-					return ! empty( $rule['element_values'] );
-				}
-			);
+			$conditions['rules'] = array_filter( $conditions['rules'], array( RuleEvaluator::class, 'is_usable' ) );
 
 			$attr_html .= ' data-cond="1"';
 			$attr_html .= ' data-cond-total="' . esc_attr( count( $conditions['rules'] ) ) . '"';
