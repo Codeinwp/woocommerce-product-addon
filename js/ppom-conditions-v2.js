@@ -125,7 +125,9 @@ jQuery( function ( $ ) {
 
 	$( '.ppom-wrapper' ).on(
 		'change',
-		'select, input:radio, input:checkbox, input[type="date"]',
+		// Spinners, pasting and date pickers change a value without a keyup.
+		'select, input:radio, input:checkbox, input:text,' +
+			' input[type="number"], input[type="email"], input[type="date"]',
 		function ( _e ) {
 			trigger_check_conditions( this );
 		}
