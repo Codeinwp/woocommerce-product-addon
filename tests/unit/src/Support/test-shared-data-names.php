@@ -94,6 +94,65 @@ class Test_Shared_Data_Names extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Attaches two groups to a variable product; the second is inactive for the variation.
+	 *
+	 * @param array<string, mixed> $active         Field of the active group.
+	 * @param array<string, mixed> $inactive       Field of the inactive group.
+	 * @param bool                 $inactive_first Whether the inactive group is attached first.
+	 *
+	 * @return array{int, int, int} Product, variation and active group IDs.
+	 */
+	private function attach_groups( array $active, array $inactive, bool $inactive_first ): array {
+		$products  = $this->create_variable_product_with_variation( array(), array( 'regular_price' => '100' ) );
+		$product   = $products['product']->get_id();
+		$variation = $products['variation']->get_id();
+		$shown     = $this->insert_ppom_meta( array( $active ), $product );
+		$other     = $this->insert_ppom_meta( array( $inactive ), $product );
+		update_post_meta( $product, PPOM_PRODUCT_META_KEY, $inactive_first ? array( $other, $shown ) : array( $shown, $other ) );
+		Helpers::update_variation_rule_map( $product, array( $other => array( $variation + 1000 ) ) );
+
+		return array( $product, $variation, $shown );
+	}
+
+	/**
+	 * @dataProvider sharing_fields
+	 *
+	 * @param string $type  Type of the inactive field sharing the name.
+	 * @param bool   $first Whether its group is attached first.
+	 *
+	 * @return void
+	 */
+	public function test_inactive_group_keeps_the_value_and_rows_of_an_active_input( string $type, bool $first ): void {
+		list( $product, $variation, $group ) = $this->attach_groups( $this->paid_select(), $this->build_text_field( 'materials', 'Shared', array( 'type' => $type ) ), $first );
+
+		$rows     = array( array( 'apply' => 'variable', 'data_name' => 'materials', 'price' => 30 ), array( 'apply' => 'matrix', 'data_name' => 'materials', 'price' => 5 ) );
+		$payload  = array( 'fields' => array( 'id' => (string) $group, 'materials' => 'Oak' ), 'ppom_option_price' => wp_json_encode( $rows ) );
+		$filtered = Helpers::filter_ppom_payload_by_active_variation( $payload, $product, $variation );
+
+		$this->assertSame( $payload['fields'], $filtered['fields'] );
+		$this->assertSame( 'pricematrix' === $type ? array( $rows[0] ) : $rows, json_decode( $filtered['ppom_option_price'], true ) );
+	}
+
+	/**
+	 * @dataProvider field_orders
+	 *
+	 * @param bool $first Whether the inactive group is attached first.
+	 *
+	 * @return void
+	 */
+	public function test_inactive_input_loses_its_value_but_not_the_row_of_an_active_matrix( bool $first ): void {
+		$matrix                              = $this->build_price_matrix_field( 'materials', array( array( 'option' => '1-10', 'price' => '5' ) ) );
+		list( $product, $variation, $group ) = $this->attach_groups( $matrix, $this->paid_select(), $first );
+
+		$rows     = array( array( 'apply' => 'variable', 'data_name' => 'materials', 'price' => 30 ), array( 'apply' => 'matrix', 'data_name' => 'materials', 'price' => 5 ) );
+		$payload  = array( 'fields' => array( 'id' => (string) $group, 'materials' => 'Oak' ), 'ppom_option_price' => wp_json_encode( $rows ) );
+		$filtered = Helpers::filter_ppom_payload_by_active_variation( $payload, $product, $variation );
+
+		$this->assertArrayNotHasKey( 'materials', $filtered['fields'] );
+		$this->assertSame( array( $rows[1] ), json_decode( $filtered['ppom_option_price'], true ) );
+	}
+
+	/**
 	 * @dataProvider field_orders
 	 *
 	 * @param bool $first Whether the section is saved first.

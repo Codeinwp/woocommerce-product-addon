@@ -1906,6 +1906,41 @@ final class Helpers {
 	}
 
 	/**
+	 * Data names whose value comes from a group that is inactive for a variation.
+	 *
+	 * @param array<array-key, array<string, mixed>> $fields       Saved field definitions.
+	 * @param int                                    $product_id   Parent product ID.
+	 * @param int                                    $variation_id Selected WooCommerce variation ID.
+	 *
+	 * @return array<string, true>
+	 */
+	private static function inactive_datanames( array $fields, int $product_id, int $variation_id ): array {
+		$owners = array();
+		foreach ( $fields as $field ) {
+			if ( empty( $field['data_name'] ) ) {
+				continue;
+			}
+
+			$ppom_id   = isset( $field['ppom_id'] ) ? absint( $field['ppom_id'] ) : 0;
+			$is_active = $ppom_id <= 0 || self::is_meta_group_active_for_variation( $product_id, $ppom_id, $variation_id );
+			$data_name = sanitize_key( $field['data_name'] );
+			$owner     = array( FieldVisibility::is_input( $field ), $is_active );
+
+			// An input owns the value of a shared name; among equals, the active field does.
+			$owners[ $data_name ] = max( $owners[ $data_name ] ?? $owner, $owner );
+		}
+
+		$inactive = array();
+		foreach ( $owners as $data_name => $owner ) {
+			if ( ! $owner[1] ) {
+				$inactive[ $data_name ] = true;
+			}
+		}
+
+		return $inactive;
+	}
+
+	/**
 	 * Filters posted PPOM field values to the groups active for a variation.
 	 *
 	 * @param array<string, mixed> $posted_fields Posted ppom[fields] payload.
@@ -1919,17 +1954,7 @@ final class Helpers {
 			return $posted_fields;
 		}
 
-		$inactive_datanames = array();
-		foreach ( $ppom->fields as $field ) {
-			$ppom_id = isset( $field['ppom_id'] ) ? absint( $field['ppom_id'] ) : 0;
-			if ( $ppom_id <= 0 || self::is_meta_group_active_for_variation( $product_id, $ppom_id, $variation_id ) ) {
-				continue;
-			}
-
-			if ( ! empty( $field['data_name'] ) ) {
-				$inactive_datanames[ sanitize_key( $field['data_name'] ) ] = true;
-			}
-		}
+		$inactive_datanames = self::inactive_datanames( $ppom->fields, (int) $product_id, (int) $variation_id );
 
 		foreach ( array_keys( $posted_fields ) as $data_name ) {
 			if ( 'id' === $data_name ) {
@@ -1960,6 +1985,39 @@ final class Helpers {
 	}
 
 	/**
+	 * Removes the price rows of inactive fields and price matrices.
+	 *
+	 * @param string          $option_prices Posted `ppom_option_price` JSON, slashed.
+	 * @param array<string>   $fields        Data names whose posted value was removed.
+	 * @param list<array-key> $matrices      Data names used only by inactive price matrices.
+	 *
+	 * @return string The posted JSON when no row is removed, otherwise unslashed JSON of the kept rows.
+	 */
+	private static function without_inactive_price_rows( string $option_prices, array $fields, array $matrices ): string {
+		$rows = json_decode( wp_unslash( $option_prices ), true );
+		if ( ! is_array( $rows ) ) {
+			return $option_prices;
+		}
+
+		$kept = array_filter(
+			$rows,
+			static function ( $row ) use ( $fields, $matrices ): bool {
+				if ( ! is_array( $row ) || empty( $row['data_name'] ) ) {
+					return true;
+				}
+
+				$inactive = in_array( $row['apply'] ?? '', FieldVisibility::MATRIX_APPLIES, true ) ? $matrices : $fields;
+
+				return ! in_array( sanitize_key( $row['data_name'] ), array_map( 'strval', $inactive ), true );
+			}
+		);
+
+		$encoded = count( $kept ) < count( $rows ) ? wp_json_encode( array_values( $kept ) ) : false;
+
+		return false === $encoded ? $option_prices : $encoded;
+	}
+
+	/**
 	 * Filters a full PPOM payload to the groups active for a variation.
 	 *
 	 * @param array<string, mixed> $ppom_payload Posted ppom payload.
@@ -1976,32 +2034,11 @@ final class Helpers {
 		$ppom_payload['fields'] = self::filter_posted_ppom_fields_by_active_variation( $ppom_payload['fields'], $product_id, $variation_id );
 		$inactive_datanames     = array_diff( array_keys( $original_fields ), array_keys( $ppom_payload['fields'] ) );
 
-		if ( ! empty( $inactive_datanames ) && ! empty( $ppom_payload['ppom_option_price'] ) ) {
-			$option_prices = json_decode( wp_unslash( $ppom_payload['ppom_option_price'] ), true );
-			if ( is_array( $option_prices ) ) {
-				$inactive_map = array();
-				foreach ( $inactive_datanames as $data_name ) {
-					$inactive_map[ sanitize_key( $data_name ) ] = true;
-				}
+		if ( ! empty( $ppom_payload['ppom_option_price'] ) && is_string( $ppom_payload['ppom_option_price'] ) ) {
+			$matrices          = array_filter( (array) self::has_field_by_type( $product_id, 'pricematrix' ), 'is_array' );
+			$inactive_matrices = self::inactive_datanames( $matrices, (int) $product_id, (int) $variation_id );
 
-				$option_prices = array_values(
-					array_filter(
-						$option_prices,
-						function ( $option ) use ( $inactive_map ) {
-							if ( ! is_array( $option ) || empty( $option['data_name'] ) ) {
-								return true;
-							}
-
-							return ! isset( $inactive_map[ sanitize_key( $option['data_name'] ) ] );
-						}
-					)
-				);
-
-				$encoded_option_prices = wp_json_encode( $option_prices );
-				if ( false !== $encoded_option_prices ) {
-					$ppom_payload['ppom_option_price'] = $encoded_option_prices;
-				}
-			}
+			$ppom_payload['ppom_option_price'] = self::without_inactive_price_rows( $ppom_payload['ppom_option_price'], array_map( 'sanitize_key', $inactive_datanames ), array_keys( $inactive_matrices ) );
 		}
 
 		return $ppom_payload;
@@ -2587,7 +2624,7 @@ final class Helpers {
 	private static function legacy_selected_matrix( array $matrices, $option_prices ): array {
 		$names = array();
 		foreach ( (array) $option_prices as $row ) {
-			if ( isset( $row['apply'], $row['data_name'] ) && in_array( $row['apply'], array( 'matrix_discount', 'matrix' ), true ) ) {
+			if ( isset( $row['apply'], $row['data_name'] ) && in_array( $row['apply'], FieldVisibility::MATRIX_APPLIES, true ) ) {
 				$names[] = $row['data_name'];
 			}
 		}

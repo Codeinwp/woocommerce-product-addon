@@ -53,6 +53,11 @@ final class FieldVisibility {
 	private const LAYOUT_TYPES = array( 'collapse', 'section', 'divider' );
 
 	/**
+	 * Applies of the price rows that select a price matrix.
+	 */
+	public const MATRIX_APPLIES = array( 'matrix', 'matrix_discount' );
+
+	/**
 	 * Saved definition of the field that each data name submits.
 	 *
 	 * @var array<string, array<string, mixed>>
@@ -231,7 +236,7 @@ final class FieldVisibility {
 
 		$data_name = (string) $row['data_name'];
 
-		return in_array( $row['apply'] ?? 'matrix', array( 'matrix', 'matrix_discount' ), true )
+		return in_array( $row['apply'] ?? 'matrix', self::MATRIX_APPLIES, true )
 			? self::is_matrix_hidden( $data_name, $ppom, $product_id )
 			: Helpers::is_field_hidden_in_payload( $data_name, $ppom );
 	}
