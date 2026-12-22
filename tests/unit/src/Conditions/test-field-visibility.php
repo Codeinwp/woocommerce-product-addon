@@ -192,6 +192,8 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 		$this->assertSame( '', $this->verified_list( $source, $conditions, array( 'source' => 'B' ) ) );
 		$conditions['bound'] = 'All';
 		$this->assertSame( 'target', $this->verified_list( $source, $conditions, array( 'source' => 'B' ) ) );
+		$conditions['bound'] = '';
+		$this->assertSame( 'target', $this->verified_list( $source, $conditions, array( 'source' => 'B' ) ), 'Unknown binding' );
 	}
 
 	/**
@@ -290,6 +292,41 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 
 		$this->assertSame( $payload, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 ) );
 		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_legacy_script_reads_its_own_sources(): void {
+		$this->set_ppom_option( 'ppom_new_conditions', 'yes' );
+		$is     = $this->conditions( array( 'operators' => 'is', 'element_values' => 'Gold' ) );
+		$images = array( array( 'id' => '7', 'title' => 'Plain' ), array( 'id' => '8', 'title' => 'Gold' ) );
+		$image  = array( 'type' => 'image', 'title' => 'Source', 'data_name' => 'source', 'images' => $images );
+		$both   = array();
+		foreach ( array( '7', '8' ) as $id ) {
+			$both[] = wp_slash( (string) wp_json_encode( array( 'image_id' => $id ) ) );
+		}
+
+		$this->assertSame( '', $this->verified_list( $image, $is, array( 'source' => $both ) ), 'Every selected label counts' );
+		$this->assertSame( 'target', $this->verified_list( $image, $is, array( 'source' => array( $both[0] ) ) ) );
+		$this->assertSame( 'target', $this->verified_list( array_merge( $image, array( 'type' => 'conditional_meta' ) ), $is, array( 'source' => $both ) ), 'Unreadable source' );
+	}
+
+	/**
+	 * The current script ignores an incomplete rule and keeps the first state; the legacy script evaluates it.
+	 *
+	 * @return void
+	 */
+	public function test_legacy_script_evaluates_incomplete_and_sourceless_rules(): void {
+		$source     = $this->build_text_field( 'source', 'Source' );
+		$other      = $this->build_text_field( 'other', 'Other' );
+		$incomplete = $this->conditions( array( 'operators' => 'not', 'element_values' => '' ) );
+		$sourceless = $this->conditions( array( 'operators' => 'not', 'element_values' => 'Yes' ) );
+
+		$this->assertSame( 'target', $this->verified_list( $source, $incomplete, array( 'source' => 'Yes' ) ) );
+		$this->set_ppom_option( 'ppom_new_conditions', 'yes' );
+		$this->assertSame( '', $this->verified_list( $source, $incomplete, array( 'source' => 'Yes' ) ) );
+		$this->assertSame( '', $this->verified_list( $other, $sourceless, array() ) );
 	}
 
 	/**

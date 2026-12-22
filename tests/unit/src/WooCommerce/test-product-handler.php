@@ -250,6 +250,26 @@ class Test_Product_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
+	public function test_required_upload_ignores_a_forged_hide_of_a_shown_field(): void {
+		// Browser validation leaves only the upload check on the server.
+		$this->set_ppom_option( 'ppom_enable_client_validation', 'yes' );
+		$product_id = $this->create_simple_product()->get_id();
+		$design     = $this->revealed_by_yes( $this->build_file_field( 'design_file', 'Design', array( 'required' => 'on' ) ) );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $design ), $product_id );
+
+		$foreign = array( array( 'org' => 'someone-else.bbb222.png' ) );
+		foreach ( array( array(), array( 'design_file' => $foreign ) ) as $upload ) {
+			$_POST['ppom'] = array( 'fields' => array_merge( array( 'reveal' => 'Yes' ), $upload ), 'conditionally_hidden' => 'design_file' );
+			$this->assertFalse( ProductHandler::validate_product( true, $product_id, 1 ) );
+		}
+
+		$_POST['ppom']['fields']['reveal'] = 'No';
+		$this->assertTrue( ProductHandler::validate_product( true, $product_id, 1 ) );
+	}
+
+	/**
+	 * @return void
+	 */
 	public function test_woopayments_express_buttons_unsupported_for_ppom_products() {
 		$ppom_product = $this->create_simple_product();
 		$this->insert_ppom_meta( array( $this->build_text_field( 'engraving', 'Engraving' ) ), $ppom_product->get_id() );
