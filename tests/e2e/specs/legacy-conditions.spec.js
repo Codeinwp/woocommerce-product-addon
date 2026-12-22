@@ -755,6 +755,77 @@ test.describe( 'Legacy conditions script', () => {
 		await expect( source ).toHaveValue( 'Anastasia' );
 	} );
 
+	test( 'legacy: a field placed before its source follows the source when it is cleared', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const token = uniqueToken();
+		const firstId = `first_${ token }`;
+		const middleId = `middle_${ token }`;
+		const lastId = `last_${ token }`;
+		const rule = ( elements, value ) => [
+			{ elements, operators: 'is', element_values: value },
+		];
+		const options = [
+			{ label: 'No', value: 'no' },
+			{ label: 'Yes', value: 'yes' },
+		];
+		const product = await createSimpleProduct( requestUtils );
+		const { ppomId } = await createPpomGroup( requestUtils, {
+			groupName: `LC Chain ${ token }`,
+			fields: [
+				buildTextField( {
+					title: 'Last',
+					dataName: lastId,
+					logic: 'on',
+					conditions: {
+						visibility: 'Hide',
+						bound: 'All',
+						rules: rule( middleId, 'Yes' ),
+					},
+				} ),
+				buildSelectField( {
+					title: 'Middle',
+					dataName: middleId,
+					options,
+					logic: 'on',
+					conditions: {
+						visibility: 'Show',
+						bound: 'All',
+						rules: rule( firstId, 'Yes' ),
+					},
+				} ),
+				buildSelectField( {
+					title: 'First',
+					dataName: firstId,
+					options,
+				} ),
+			],
+		} );
+		await attachPpomGroupToProducts( requestUtils, {
+			ppomId,
+			productIds: [ product.id ],
+		} );
+		await page.goto( `/?p=${ product.id }` );
+
+		// The delayed first check would otherwise repeat the evaluation under test.
+		await page.waitForFunction(
+			() => Object.keys( ppom_field_visibility ).length > 0
+		);
+
+		const last = page.locator( `input[name="ppom[fields][${ lastId }]"]` );
+		await selectByName( page, firstId ).selectOption( 'Yes' );
+		await selectByName( page, middleId ).selectOption( 'Yes' );
+		await expect( last ).toBeHidden();
+
+		await selectByName( page, firstId ).selectOption( 'No' );
+		await expect( selectByName( page, middleId ) ).toBeHidden();
+		await expect( last ).toBeVisible();
+		await expect( page.locator( '#conditionally_hidden' ) ).toHaveValue(
+			middleId
+		);
+	} );
+
 	test( 'legacy: lifecycle events fire only when visibility actually flips', async ( {
 		page,
 		requestUtils,

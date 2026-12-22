@@ -290,4 +290,46 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 		$this->assertSame( $payload, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 ) );
 		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
 	}
+
+	/**
+	 * @return array<string, array{string, string, string, string}>
+	 */
+	public function chained_claims(): array {
+		return array(
+			'hidden source, shown dependent'   => array( '', 'n', 'last,middle', 'middle' ),
+			'hidden source, no dependent'      => array( '', 'n', 'middle', 'middle' ),
+			'refused source, shown dependent'  => array( '', 'y', 'last,middle', '' ),
+			'shown source, hidden dependent'   => array( 'x', 'y', 'last', 'last' ),
+		);
+	}
+
+	/**
+	 * `last` precedes its source `middle`, which depends on `first`.
+	 *
+	 * @dataProvider chained_claims
+	 *
+	 * @param string $middle   Submitted value of `middle`.
+	 * @param string $first    Submitted value of `first`.
+	 * @param string $claimed  Submitted hidden list.
+	 * @param string $verified Hidden list the server accepts.
+	 *
+	 * @return void
+	 */
+	public function test_legacy_chain_decides_each_claim_from_the_submitted_values( string $middle, string $first, string $claimed, string $verified ): void {
+		$this->set_ppom_option( 'ppom_new_conditions', 'yes' );
+		$product = $this->create_simple_product();
+		$last    = $this->conditions( array( 'elements' => 'middle', 'operators' => 'is', 'element_values' => 'x' ), 'Hide' );
+		$chained = $this->conditions( array( 'elements' => 'first', 'operators' => 'is', 'element_values' => 'y' ) );
+		$this->insert_ppom_meta(
+			array(
+				$this->build_text_field( 'last', 'Last', array( 'logic' => 'on', 'conditions' => $last ) ),
+				$this->build_text_field( 'middle', 'Middle', array( 'logic' => 'on', 'conditions' => $chained ) ),
+				$this->build_text_field( 'first', 'First' ),
+			),
+			$product->get_id()
+		);
+
+		$payload = array( 'fields' => array( 'middle' => $middle, 'first' => $first ), 'conditionally_hidden' => $claimed );
+		$this->assertSame( $verified, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 )['conditionally_hidden'] );
+	}
 }

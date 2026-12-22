@@ -261,8 +261,27 @@ function ppom_set_default_option( field_id ) {
 	}
 }
 
-// Evaluate every configured field condition and toggle the target wrappers.
+// Hiding or showing a field clears or restores its value, which can change the
+// result of a field evaluated earlier, so repeat until a pass changes nothing.
 function ppom_check_conditions() {
+	// Circular conditions never settle, so the number of passes is limited.
+	const max_passes = Object.keys( ppom_input_vars.conditions ).length + 1;
+
+	for ( let pass = 0; pass < max_passes; pass++ ) {
+		if ( ! ppom_evaluate_conditions() ) {
+			return;
+		}
+	}
+}
+
+/**
+ * Evaluate every configured field condition and toggle the target wrappers.
+ *
+ * @return {boolean} Whether any field was shown or hidden.
+ */
+function ppom_evaluate_conditions() {
+	let changed = false;
+
 	jQuery.each( ppom_input_vars.conditions, function ( field, condition ) {
 		// It will return rules array with True or False
 		ppom_field_matched_rules[ field ] =
@@ -272,20 +291,19 @@ function ppom_check_conditions() {
 		const obj_length = Object.keys( condition.rules ).length;
 
 		// Now check if all rules are valid
-		if (
-			condition.bound === 'Any' &&
-			ppom_field_matched_rules[ field ] > 0
-		) {
-			ppom_unlock_field_from_condition( field, condition.visibility );
-		} else if (
-			condition.bound === 'All' &&
-			ppom_field_matched_rules[ field ] == obj_length
-		) {
-			ppom_unlock_field_from_condition( field, condition.visibility );
-		} else {
-			ppom_lock_field_from_condition( field, condition.visibility );
-		}
+		const matched =
+			( condition.bound === 'Any' &&
+				ppom_field_matched_rules[ field ] > 0 ) ||
+			( condition.bound === 'All' &&
+				ppom_field_matched_rules[ field ] == obj_length );
+		const toggled = matched
+			? ppom_unlock_field_from_condition( field, condition.visibility )
+			: ppom_lock_field_from_condition( field, condition.visibility );
+
+		changed = toggled || changed;
 	} );
+
+	return changed;
 }
 
 function ppom_toggle_condition_visibility( $fields, visible ) {
@@ -309,6 +327,7 @@ const ppom_field_visibility = {};
 
 // Showing/hiding a field also needs to broadcast the same lifecycle events
 // used by uploads, pricing, and validation to keep their state consistent.
+// Returns whether an event was sent.
 function ppom_apply_field_visibility(
 	field,
 	visible,
@@ -333,7 +352,7 @@ function ppom_apply_field_visibility(
 	const tracked_visible = jQuery.inArray( field, ppom_hidden_fields ) === -1;
 
 	if ( announced_visible === visible && tracked_visible === visible ) {
-		return;
+		return false;
 	}
 
 	ppom_field_visibility[ field ] = visible;
@@ -343,10 +362,12 @@ function ppom_apply_field_visibility(
 		field,
 		time: new Date(),
 	} );
+
+	return $fields.length > 0;
 }
 
 function ppom_unlock_field_from_condition( field, unlock ) {
-	ppom_apply_field_visibility(
+	return ppom_apply_field_visibility(
 		field,
 		unlock === 'Show',
 		'ppom-locked',
@@ -355,7 +376,7 @@ function ppom_unlock_field_from_condition( field, unlock ) {
 }
 
 function ppom_lock_field_from_condition( field, lock ) {
-	ppom_apply_field_visibility(
+	const toggled = ppom_apply_field_visibility(
 		field,
 		lock !== 'Show',
 		'ppom-unlocked',
@@ -368,6 +389,8 @@ function ppom_lock_field_from_condition( field, lock ) {
 		lock,
 		time: new Date(),
 	} );
+
+	return toggled;
 }
 
 // Count how many rules match for a target field in the legacy condition format.
