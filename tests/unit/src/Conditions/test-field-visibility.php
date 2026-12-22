@@ -346,4 +346,48 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 		$payload = array( 'fields' => array( 'middle' => $middle, 'first' => $first ), 'conditionally_hidden' => $claimed );
 		$this->assertSame( $verified, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 )['conditionally_hidden'] );
 	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public function shared_name_types(): array {
+		return array( 'collapse' => array( 'collapse' ), 'section' => array( 'section' ), 'divider' => array( 'divider' ), 'price matrix' => array( 'pricematrix' ) );
+	}
+
+	/**
+	 * @dataProvider shared_name_types
+	 *
+	 * @param string $type Type allowed to repeat the data name of an input.
+	 *
+	 * @return void
+	 */
+	public function test_field_of_another_group_does_not_replace_the_input_sharing_its_name( string $type ): void {
+		$product = $this->create_simple_product();
+		$other   = $this->build_text_field( 'note', 'Other', array( 'type' => $type ) );
+		$groups  = array(
+			$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_text_field( 'note', 'Note' ) ) ), $product->get_id() ),
+			$this->insert_ppom_meta( array( $other ), $product->get_id() ),
+		);
+		update_post_meta( $product->get_id(), PPOM_PRODUCT_META_KEY, $groups );
+
+		$payload = array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'note' );
+		$this->assertSame( 'note', FieldVisibility::verify_payload( $payload, $product->get_id(), 0 )['conditionally_hidden'] );
+		$payload['fields']['reveal'] = 'Yes';
+		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), 0 )['conditionally_hidden'] );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_matrix_of_another_variation_does_not_excuse_the_shown_matrix(): void {
+		$products = $this->create_variable_product_with_variation( array(), array( 'regular_price' => '10' ) );
+		$product  = $products['product'];
+		$matrix   = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '5' ) ) );
+		$groups   = array( $this->insert_ppom_meta( array( $matrix ), $product->get_id() ), $this->insert_ppom_meta( array( $matrix ), $product->get_id() ) );
+		update_post_meta( $product->get_id(), PPOM_PRODUCT_META_KEY, $groups );
+		update_post_meta( $product->get_id(), PPOM_VARIATION_META_KEY, array( $groups[1] => array( $products['variation']->get_id() + 1000 ) ) );
+
+		$payload = array( 'fields' => array(), 'conditionally_hidden' => 'matrix' );
+		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
+	}
 }

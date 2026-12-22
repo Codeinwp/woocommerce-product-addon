@@ -39,7 +39,14 @@ final class FieldVisibility {
 	private const IMAGE_TYPES = array( 'image', 'imageselect', 'conditional_meta' );
 
 	/**
-	 * Saved field definitions keyed by data name.
+	 * Types without an input, which may share the data name of an input.
+	 *
+	 * @see PPOM_Meta::has_unique_datanames()
+	 */
+	private const LAYOUT_TYPES = array( 'collapse', 'section', 'divider' );
+
+	/**
+	 * Saved definition of the field that each data name submits.
 	 *
 	 * @var array<string, array<string, mixed>>
 	 */
@@ -87,15 +94,21 @@ final class FieldVisibility {
 	 * @param int                     $variation_id Selected variation, or 0.
 	 */
 	private function __construct( array $fields, array $submitted, int $product_id, int $variation_id ) {
-		foreach ( $fields as $field ) {
-			if ( is_array( $field ) && ! empty( $field['data_name'] ) ) {
-				$this->fields[ sanitize_key( $field['data_name'] ) ] = $field;
-			}
-		}
-
 		$this->submitted    = $submitted;
 		$this->product_id   = $product_id;
 		$this->variation_id = $variation_id;
+
+		foreach ( $fields as $field ) {
+			if ( ! is_array( $field ) || empty( $field['data_name'] ) ) {
+				continue;
+			}
+
+			$data_name = sanitize_key( $field['data_name'] );
+			if ( ! isset( $this->fields[ $data_name ] ) || $this->name_priority( $field ) >= $this->name_priority( $this->fields[ $data_name ] ) ) {
+				$this->fields[ $data_name ] = $field;
+			}
+		}
+
 		$this->legacy       = 'new' !== Helpers::get_conditions_mode();
 		$this->evaluator    = new RuleEvaluator( $this->legacy, Helpers::pro_is_valid_license() );
 	}
@@ -153,6 +166,20 @@ final class FieldVisibility {
 		}
 
 		return true !== $this->is_shown( $field['conditions'], isset( $parts[1] ) ? self::CLONE_MARKER . $parts[1] : '' );
+	}
+
+	/**
+	 * Decides which of the fields sharing a data name submits its value.
+	 *
+	 * @param array<string, mixed> $field Saved field definition.
+	 *
+	 * @return array{bool, int<0, 2>} Whether the form offers the field, then the rank of its type.
+	 */
+	private function name_priority( array $field ): array {
+		$type = $field['type'] ?? '';
+		$rank = 'pricematrix' === $type ? 1 : 2;
+
+		return array( $this->is_on_form( $field ), in_array( $type, self::LAYOUT_TYPES, true ) ? 0 : $rank );
 	}
 
 	/**
