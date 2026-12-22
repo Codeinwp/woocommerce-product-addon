@@ -1118,7 +1118,32 @@ final class Helpers {
 	// Field lookup.
 
 	/**
+	 * Visible field that submits a data name, or the first other field using that name.
+	 *
+	 * @param array<array-key, array<string, mixed>> $fields    Saved field definitions.
+	 * @param mixed                                  $data_name Data name from a request or stored payload.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private static function field_submitting_name( array $fields, $data_name ): ?array {
+		$found = null;
+		foreach ( $fields as $field ) {
+			if ( empty( $field['data_name'] ) || ! self::is_same_option( sanitize_key( $field['data_name'] ), $data_name ) || ! self::is_field_visible( $field ) ) {
+				continue;
+			}
+			if ( FieldVisibility::is_input( $field ) ) {
+				return $field;
+			}
+			$found = $found ?? $field;
+		}
+
+		return $found;
+	}
+
+	/**
 	 * Resolves a visible PPOM field definition by data name.
+	 *
+	 * A field that submits a value wins over a price matrix or layout field with the same name.
 	 *
 	 * @param int                   $product_id          Product ID.
 	 * @param string                $original_data_name Field data name from the request or stored payload.
@@ -1148,18 +1173,7 @@ final class Helpers {
 		// self::pa($ppom_fields);
 		$data_name = apply_filters( 'ppom_get_field_by_dataname_dataname', $original_data_name, $ppom );
 
-		$field_meta = '';
-		foreach ( $ppom_fields as $field ) {
-
-			if ( ! self::is_field_visible( $field ) ) {
-				continue;
-			}
-
-			if ( ! empty( $field['data_name'] ) && self::is_same_option( sanitize_key( $field['data_name'] ), $data_name ) ) {
-				$field_meta = $field;
-				break;
-			}
-		}
+		$field_meta = self::field_submitting_name( $ppom_fields, $data_name ) ?? '';
 
 		// Keep the apply_filters call has wrong param (released with v32.0.0)
 		if ( self::pro_is_installed() && self::check_pro_compatibility( 'cond_field_repeat' ) && ! self::check_pro_compatibility( 'pgfbdfm_wp_filter_param_fix' ) ) {

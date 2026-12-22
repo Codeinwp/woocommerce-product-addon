@@ -316,6 +316,19 @@ final class FieldVisibility {
 	}
 
 	/**
+	 * Whether a field submits a shopper's value under its data name.
+	 *
+	 * Price matrices and layout fields do not, so they may share the data name of one that does.
+	 *
+	 * @param array<string, mixed> $field Saved field definition.
+	 *
+	 * @return bool
+	 */
+	public static function is_input( array $field ): bool {
+		return ! in_array( $field['type'] ?? '', array_merge( self::LAYOUT_TYPES, array( 'pricematrix' ) ), true );
+	}
+
+	/**
 	 * Decides which of the fields sharing a data name submits its value.
 	 *
 	 * @param array<string, mixed> $field Saved field definition.
