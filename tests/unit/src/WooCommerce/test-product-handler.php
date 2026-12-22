@@ -532,6 +532,21 @@ class Test_Product_Handler extends PPOM_Test_Case {
 	}
 
 	/**
+	 * @return void
+	 */
+	public function test_cart_quantity_ignores_a_forged_hide_of_priced_quantities(): void {
+		$product = $this->create_simple_product();
+		$sizes   = $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Large', 'price' => '5' ) ) );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $sizes ) ), $product->get_id() );
+
+		$_POST['ppom'] = array( 'fields' => array( 'reveal' => 'Yes', 'sizes' => array( 'Large' => '3' ) ), 'conditionally_hidden' => 'sizes' );
+		$this->assertTrue( ppom_reset_cart_quantity_to_one( $product->get_id() ) );
+
+		$_POST['ppom'] = array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'sizes' );
+		$this->assertFalse( ppom_reset_cart_quantity_to_one( $product->get_id() ) );
+	}
+
+	/**
 	 * Order meta is stored without the slashes a posted payload has.
 	 *
 	 * @return void

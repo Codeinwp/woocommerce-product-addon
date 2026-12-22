@@ -18,6 +18,7 @@ use PPOM\Conditions\RuleEvaluator;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
 use PPOM\Pricing\Engine;
+use PPOM\WooCommerce\Product\ProductHandler;
 
 /**
  * @internal
@@ -2859,26 +2860,36 @@ final class Helpers {
 			return $reset_qty;
 		}
 
+		$variation_id = isset( $_POST['variation_id'] ) ? absint( $_POST['variation_id'] ) : 0;
+		$payload      = ProductHandler::posted_payload( (int) $product_id, $variation_id );
 		$fields_found = array();
 		foreach ( $ppom->fields as $field ) {
 
-			if ( ! isset( $field['type'] ) || self::is_field_hidden_by_condition( $field['data_name'] ?? '' ) ) {
+			if ( ! isset( $field['type'] ) || self::is_field_hidden_in_payload( (string) ( $field['data_name'] ?? '' ), $payload ) ) {
 				continue;
 			}
 
-			// quantities input checking
-			$unlinked = isset( $field['unlink_order_qty'] ) ? true : false;
-
-			if ( $field['type'] == 'vm' ||
-			( $field['type'] == 'quantities' && Engine::is_field_has_price( $field ) && ! $unlinked ) ||
-			( $field['type'] == 'vqmatrix' && Engine::is_field_has_price( $field ) )
-			) {
-
+			if ( self::field_prices_its_own_quantity( $field ) ) {
 				$reset_qty = true;
 			}
 		}
 
 		return apply_filters( 'ppom_reset_cart_quantity_to_one', $reset_qty, $product_id );
+	}
+
+	/**
+	 * Whether a field charges for its own quantities, so the cart line stays at one.
+	 *
+	 * @param array<string, mixed> $field Saved field definition with a type.
+	 *
+	 * @return bool
+	 */
+	private static function field_prices_its_own_quantity( array $field ): bool {
+		if ( 'quantities' === $field['type'] ) {
+			return ! isset( $field['unlink_order_qty'] ) && Engine::is_field_has_price( $field );
+		}
+
+		return 'vm' === $field['type'] || ( 'vqmatrix' === $field['type'] && Engine::is_field_has_price( $field ) );
 	}
 
 	// Attachhing PPOM Meta with product helper function
