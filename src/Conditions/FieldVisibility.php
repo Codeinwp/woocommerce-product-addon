@@ -53,6 +53,13 @@ final class FieldVisibility {
 	private $fields = array();
 
 	/**
+	 * Every saved definition that uses each data name, in form order.
+	 *
+	 * @var array<string, list<array<string, mixed>>>
+	 */
+	private $definitions = array();
+
+	/**
 	 * Submitted `ppom[fields]`.
 	 *
 	 * @var array<array-key, mixed>
@@ -104,6 +111,8 @@ final class FieldVisibility {
 			}
 
 			$data_name = sanitize_key( $field['data_name'] );
+
+			$this->definitions[ $data_name ][] = $field;
 			if ( ! isset( $this->fields[ $data_name ] ) || $this->name_priority( $field ) >= $this->name_priority( $this->fields[ $data_name ] ) ) {
 				$this->fields[ $data_name ] = $field;
 			}
@@ -316,7 +325,7 @@ final class FieldVisibility {
 	 */
 	private function is_readable( array $source ): bool {
 		// Pro's conditional repeater renames the template input, so its value is not submitted.
-		if ( 'on' === ( $source['cond_field_repeater_enable'] ?? '' ) ) {
+		if ( 'on' === ( $source['cond_field_repeater_enable'] ?? '' ) || ! $this->submits_compared_value( $source ) ) {
 			return false;
 		}
 
@@ -324,6 +333,20 @@ final class FieldVisibility {
 
 		return in_array( $type, self::VALUE_TYPES, true )
 			|| ( in_array( $type, self::IMAGE_TYPES, true ) && $this->has_readable_labels( $source ) );
+	}
+
+	/**
+	 * Whether the value submitted under a source's name is the one the browser compares.
+	 *
+	 * @param array<string, mixed> $source Saved source field.
+	 *
+	 * @return bool
+	 */
+	private function submits_compared_value( array $source ): bool {
+		$types = array_unique( array_column( $this->definitions[ sanitize_key( $source['data_name'] ) ], 'type' ) );
+
+		// The legacy script reads a shared name as the type of its last field; a section submits its own text.
+		return $this->legacy ? 1 === count( $types ) : ! in_array( 'section', $types, true );
 	}
 
 	/**

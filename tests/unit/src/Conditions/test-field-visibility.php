@@ -429,6 +429,46 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Fields sharing the source's data name, the script in use and the list left by the check.
+	 *
+	 * @return array<string, array{string, bool, string}>
+	 */
+	public function shared_source_types(): array {
+		return array(
+			'section submits its text'          => array( 'section', false, 'target' ),
+			'divider submits nothing'           => array( 'divider', false, '' ),
+			'legacy script reads the last type' => array( 'divider', true, 'target' ),
+		);
+	}
+
+	/**
+	 * @dataProvider shared_source_types
+	 *
+	 * @param string $type     Type of the field sharing the source's data name.
+	 * @param bool   $legacy   Whether the legacy conditions script is active.
+	 * @param string $verified Expected hidden list.
+	 *
+	 * @return void
+	 */
+	public function test_source_is_read_only_when_its_own_value_is_submitted( string $type, bool $legacy, string $verified ): void {
+		if ( $legacy ) {
+			$this->set_ppom_option( 'ppom_new_conditions', 'yes' );
+		}
+		$product = $this->create_simple_product();
+		$this->insert_ppom_meta(
+			array(
+				$this->build_reveal_field(),
+				$this->build_text_field( 'reveal', 'Heading', array( 'type' => $type ) ),
+				$this->revealed_by_yes( $this->build_text_field( 'target', 'Target' ) ),
+			),
+			$product->get_id()
+		);
+
+		$payload = array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'target' );
+		$this->assertSame( $verified, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 )['conditionally_hidden'] );
+	}
+
+	/**
 	 * @return void
 	 */
 	public function test_malformed_saved_rule_is_left_out_of_the_page(): void {
