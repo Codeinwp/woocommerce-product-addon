@@ -8,6 +8,7 @@
 namespace PPOM\Cart;
 
 use PPOM\Pricing\PriceMode;
+use PPOM\WooCommerce\Cart\CartHandler;
 use PPOM\WooCommerce\Product\ProductHandler;
 
 /**
@@ -24,6 +25,10 @@ final class WooCommerceCartLifecycleHooks {
 		}
 
 		add_filter( 'woocommerce_add_cart_item_data', 'ppom_woocommerce_add_cart_item_data', 10, 4 );
+		add_filter( 'woocommerce_add_cart_item', array( CartHandler::class, 'verify_line_hidden_list' ) );
+		add_filter( 'woocommerce_add_order_again_cart_item', array( CartHandler::class, 'mark_hidden_list_verified' ) );
+		// Before the session callbacks that price the line.
+		add_filter( 'woocommerce_get_cart_item_from_session', array( CartHandler::class, 'verify_line_hidden_list' ), 5 );
 		add_action( 'woocommerce_check_cart_items', array( ProductHandler::class, 'validate_cart_items' ) );
 		add_filter( 'woocommerce_checkout_create_order_line_item_object', array( ProductHandler::class, 'validate_order_line_item' ), 10, 3 );
 

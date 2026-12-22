@@ -33,6 +33,11 @@ final class CartHandler {
 	private const LINE_KEY = 'ppom_line_key';
 
 	/**
+	 * Cart item key marking a line whose hidden-field list the server checked.
+	 */
+	private const HIDDEN_LIST_VERIFIED_KEY = 'ppom_hidden_list_verified';
+
+	/**
 	 * Legacy `ppom_option_price` applies the line never takes an amount from, so posted rows may keep them.
 	 */
 	private const LEGACY_UNPRICED_APPLIES = array( 'matrix', 'matrix_discount', 'eventcalendar', 'wc_variation_quantities' );
@@ -439,6 +444,41 @@ final class CartHandler {
 	}
 
 	/**
+	 * Checks the hidden-field list of a cart line that was stored without the check.
+	 *
+	 * Runs once per line: saved conditions follow the current language, while the
+	 * line keeps the values of the language it was added in.
+	 *
+	 * @param mixed $cart_item Cart item, normally an array.
+	 *
+	 * @return mixed
+	 */
+	public static function verify_line_hidden_list( $cart_item ) {
+		if ( ! is_array( $cart_item ) || ! isset( $cart_item['ppom'], $cart_item['product_id'] ) || ! is_array( $cart_item['ppom'] ) || ! empty( $cart_item[ self::HIDDEN_LIST_VERIFIED_KEY ] ) ) {
+			return $cart_item;
+		}
+
+		$cart_item['ppom'] = FieldVisibility::verify_payload( $cart_item['ppom'], (int) $cart_item['product_id'], (int) ( $cart_item['variation_id'] ?? 0 ) );
+
+		return self::mark_hidden_list_verified( $cart_item );
+	}
+
+	/**
+	 * Marks a line whose hidden-field list was checked before it reached the cart.
+	 *
+	 * @param mixed $cart_item Cart item, normally an array.
+	 *
+	 * @return mixed
+	 */
+	public static function mark_hidden_list_verified( $cart_item ) {
+		if ( is_array( $cart_item ) && isset( $cart_item['ppom'] ) ) {
+			$cart_item[ self::HIDDEN_LIST_VERIFIED_KEY ] = true;
+		}
+
+		return $cart_item;
+	}
+
+	/**
 	 * Gives the cart item of a quantity-controlling product its own line.
 	 *
 	 * Sold-individually products keep the shared cart id, which is how
@@ -527,6 +567,8 @@ final class CartHandler {
 			return $cart_items;
 		}
 
+		// The raw session values can still hold an unchecked hidden list.
+		$values['ppom'] = $cart_items['ppom'] ?? $values['ppom'] ?? null;
 		if ( empty( $values['ppom'] ) || ! is_array( $values['ppom'] ) ) {
 			return $cart_items;
 		}

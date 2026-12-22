@@ -470,15 +470,18 @@ class Test_Checkout_Lifecycle extends PPOM_Test_Case {
 
 		$this->insert_ppom_meta(
 			array(
-				$this->build_price_matrix_field(
-					'price_matrix',
-					array(
+				$this->build_reveal_field(),
+				$this->revealed_by_yes(
+					$this->build_price_matrix_field(
+						'price_matrix',
 						array(
-							'option' => '1-2',
-							'price'  => '8',
-							'label'  => 'Hidden range',
-							'id'     => 'hidden_range',
-						),
+							array(
+								'option' => '1-2',
+								'price'  => '8',
+								'label'  => 'Hidden range',
+								'id'     => 'hidden_range',
+							),
+						)
 					)
 				),
 			),

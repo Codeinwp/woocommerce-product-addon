@@ -5,6 +5,7 @@
  * @package ppom-pro
  */
 
+use PPOM\WooCommerce\Cart\CartHandler;
 use PPOM\WooCommerce\Product\ProductHandler;
 
 /**
@@ -494,6 +495,92 @@ class Test_Product_Handler extends PPOM_Test_Case {
 
 		$saved = $this->get_first_order_item( $this->create_order_from_real_cart() )->get_meta( '_ppom_fields', true );
 		$this->assertSame( 'Oak', $saved['fields']['materials'] );
+	}
+
+	/**
+	 * @return array<string, array{array<string, string>, bool, float}>
+	 */
+	public function stored_hidden_lists(): array {
+		return array(
+			'forged, no value' => array( array( 'reveal' => 'Yes' ), false, 100.0 ),
+			'forged, value'    => array( array( 'reveal' => 'Yes', 'materials' => 'Oak' ), true, 130.0 ),
+			'genuine'          => array( array( 'reveal' => 'No' ), true, 100.0 ),
+		);
+	}
+
+	/**
+	 * A line stored before the server checked hidden lists carries no marker.
+	 *
+	 * @dataProvider stored_hidden_lists
+	 *
+	 * @param array<string, string> $fields   Stored field values.
+	 * @param bool                  $accepted Whether checkout accepts the line.
+	 * @param float                 $price    Expected line price.
+	 *
+	 * @return void
+	 */
+	public function test_checkout_checks_a_hidden_list_stored_before_the_update( array $fields, bool $accepted, float $price ): void {
+		$product = $this->create_product_with_conditional_paid_field();
+		$key     = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertIsString( $key );
+		$stored = WC()->cart->get_cart_item( $key );
+		unset( $stored['data'], $stored['ppom_hidden_list_verified'] );
+		$stored['ppom'] = array( 'fields' => $fields, 'conditionally_hidden' => 'materials' );
+		$_POST          = array();
+
+		$line = $this->restore_cart_line( $key, $stored );
+		$this->assertSame( $price, (float) $line['data']->get_price() );
+		WC()->checkout()->check_cart_items();
+		$this->assertSame( ! $accepted, wc_has_notice( 'Materials is a required field', 'error' ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_legacy_price_of_a_restored_line_uses_the_checked_hidden_list(): void {
+		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
+		$product = $this->create_product_with_conditional_paid_field();
+		$meta_id = (string) get_post_meta( $product->get_id(), PPOM_PRODUCT_META_KEY, true );
+		$stored  = array(
+			'product_id' => $product->get_id(),
+			'quantity'   => 1,
+			'ppom'       => array( 'fields' => array( 'id' => $meta_id, 'reveal' => 'Yes', 'materials' => 'Oak' ), 'conditionally_hidden' => 'materials' ),
+		);
+
+		$line = CartHandler::verify_line_hidden_list( array_merge( $stored, array( 'data' => $product ) ) );
+		$line = CartHandler::update_cart_fees( $line, $stored );
+		$this->assertSame( 130.0, (float) $line['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_checked_line_keeps_its_hidden_list_when_the_conditions_change(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+		$key     = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertIsString( $key );
+		$stored = WC()->cart->get_cart_item( $key );
+		unset( $stored['data'] );
+		$stored['ppom']['fields']['reveal'] = 'Yes';
+
+		$this->assertSame( 'materials', $this->restore_cart_line( $key, $stored )['ppom']['conditionally_hidden'] );
+	}
+
+	/**
+	 * @param string               $key    Cart item key.
+	 * @param array<string, mixed> $stored Session cart line.
+	 *
+	 * @return array<string, mixed> The loaded line, with totals calculated.
+	 */
+	private function restore_cart_line( string $key, array $stored ): array {
+		WC()->cart->empty_cart();
+		WC()->session->set( 'cart', array( $key => $stored ) );
+		$session = new WC_Cart_Session( WC()->cart );
+		$session->get_cart_from_session();
+		WC()->cart->calculate_totals();
+		wc_clear_notices();
+
+		return WC()->cart->get_cart_item( $key );
 	}
 
 	/**
