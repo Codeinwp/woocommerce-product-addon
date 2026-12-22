@@ -14,6 +14,7 @@ namespace PPOM\Support;
 
 use PPOM_Meta;
 use PPOM\Arrays\Settings;
+use PPOM\Conditions\RuleEvaluator;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
 use PPOM\Pricing\Engine;
@@ -2965,36 +2966,7 @@ final class Helpers {
 			$bound      = isset( $conditions['bound'] ) ? self::wpml_translate( $conditions['bound'], 'PPOM' ) : '';
 			$visibility = isset( $conditions['visibility'] ) ? self::wpml_translate( $conditions['visibility'], 'PPOM' ) : '';
 
-			$conditions['rules'] = array_filter(
-				$conditions['rules'],
-				function ( $rule ) {
-					if ( empty( $rule['operators'] ) || ! is_string( $rule['operators'] ) ) {
-						return ! empty( $rule['element_values'] );
-					}
-
-					if ( in_array( $rule['operators'], array( 'any', 'empty', 'even-number', 'odd-number', 'regex' ) ) ) {
-						return true;
-					}
-
-					if ( in_array( $rule['operators'], array( 'number-multiplier', 'regex', 'contains', 'not-contains' ) ) ) {
-						return ! empty( $rule['element_constant'] );
-					}
-
-					if ( in_array( $rule['operators'], array( 'greater than', 'less than', 'is', 'not' ) ) ) {
-						return ! empty( $rule['element_constant'] ) || ! empty( $rule['element_values'] );
-					}
-
-					if ( 'between' === $rule['operators'] ) {
-						return (
-							! empty( $rule['cond-between-interval'] ) && is_array( $rule['cond-between-interval'] )
-							&& isset( $rule['cond-between-interval']['to'] )
-							&& isset( $rule['cond-between-interval']['from'] )
-						);
-					}
-
-					return ! empty( $rule['element_values'] );
-				}
-			);
+			$conditions['rules'] = array_filter( $conditions['rules'], array( RuleEvaluator::class, 'is_usable' ) );
 
 			$attr_html .= ' data-cond="1"';
 			$attr_html .= ' data-cond-total="' . esc_attr( count( $conditions['rules'] ) ) . '"';

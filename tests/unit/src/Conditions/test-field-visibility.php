@@ -1,0 +1,293 @@
+<?php
+/**
+ * Server-side check of the hidden-field list a browser submits.
+ *
+ * @package ppom-pro
+ */
+
+require_once dirname( __DIR__, 2 ) . '/class-ppom-test-case.php';
+
+use PPOM\Conditions\FieldVisibility;
+
+class Test_Field_Visibility extends PPOM_Test_Case {
+
+	/**
+	 * Hidden list left after the server checked a claim on `target`.
+	 *
+	 * @param array<string, mixed>       $source     Source field definition.
+	 * @param array<string, mixed>       $conditions Saved conditions of the target.
+	 * @param array<string, mixed>       $submitted  Submitted fields.
+	 * @param string                     $claimed    Submitted hidden list.
+	 *
+	 * @return string
+	 */
+	private function verified_list( array $source, array $conditions, array $submitted, string $claimed = 'target' ): string {
+		$product = $this->create_simple_product();
+		$this->insert_ppom_meta(
+			array(
+				$source,
+				$this->build_text_field( 'target', 'Target', array( 'logic' => 'on', 'conditions' => $conditions ) ),
+				$this->build_text_field( 'plain', 'Plain' ),
+			),
+			$product->get_id()
+		);
+
+		$payload = FieldVisibility::verify_payload(
+			array( 'fields' => $submitted, 'conditionally_hidden' => $claimed ),
+			$product->get_id(),
+			0
+		);
+
+		return $payload['conditionally_hidden'];
+	}
+
+	/**
+	 * @param array<string, mixed> $rule       Rule entries besides the source.
+	 * @param string               $visibility Show or Hide.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function conditions( array $rule, string $visibility = 'Show' ): array {
+		return array(
+			'visibility' => $visibility,
+			'bound'      => 'All',
+			'rules'      => array( array_merge( array( 'elements' => 'source' ), $rule ) ),
+		);
+	}
+
+	/**
+	 * Each rule shows the target when it matches, so a match must drop the claim.
+	 *
+	 * @return array<string, array{string, array<string, mixed>, mixed, bool}>
+	 */
+	public function free_rule_cases(): array {
+		$is  = array( 'operators' => 'is', 'element_values' => 'Yes' );
+		$not = array( 'operators' => 'not', 'element_values' => 'Yes' );
+		$gt  = array( 'operators' => 'greater than', 'element_values' => '10' );
+		$lt  = array( 'operators' => 'less than', 'element_values' => '10' );
+		$any = array( 'operators' => 'any' );
+
+		return array(
+			'select is'             => array( 'select', $is, 'Yes', true ),
+			'select is other'       => array( 'select', $is, 'No', false ),
+			'select missing'        => array( 'select', $is, null, false ),
+			'select not'            => array( 'select', $not, 'No', true ),
+			'select not missing'    => array( 'select', $not, null, true ),
+			'checkbox is'           => array( 'checkbox', $is, array( 'No', 'Yes' ), true ),
+			'checkbox is other'     => array( 'checkbox', $is, array( 'No' ), false ),
+			'checkbox not'          => array( 'checkbox', $not, array( 'No' ), true ),
+			'greater'               => array( 'number', $gt, '11', true ),
+			'greater equal'         => array( 'number', $gt, '10', false ),
+			'greater blank'         => array( 'number', $gt, '', false ),
+			'less leading number'   => array( 'text', $lt, '9 cm', true ),
+			'any filled'            => array( 'text', $any, '0', true ),
+			'any blank'             => array( 'text', $any, '', false ),
+			'empty blank'           => array( 'text', array( 'operators' => 'empty' ), '', true ),
+			'even'                  => array( 'number', array( 'operators' => 'even-number' ), '4', true ),
+			'odd'                   => array( 'number', array( 'operators' => 'odd-number' ), '4', false ),
+			'odd blank'             => array( 'number', array( 'operators' => 'odd-number' ), '', true ),
+			'unlicensed contains'   => array( 'text', array( 'operators' => 'contains', 'element_constant' => 'Yes' ), 'Yes', false ),
+			'quote slashed'         => array( 'select', array( 'operators' => 'is', 'element_values' => '5" pipe' ), '5\" pipe', true ),
+			'saved entity'          => array( 'select', array( 'operators' => 'is', 'element_values' => 'A &amp; B' ), 'A & B', true ),
+			'trailing space stays'  => array( 'text', $is, 'Yes ', false ),
+		);
+	}
+
+	/**
+	 * @dataProvider free_rule_cases
+	 *
+	 * @param string               $type    Source type.
+	 * @param array<string, mixed> $rule    Rule entries.
+	 * @param mixed                $value   Submitted source value.
+	 * @param bool                 $matches Whether the browser's rule matches.
+	 *
+	 * @return void
+	 */
+	public function test_claim_survives_only_when_the_rule_hides_the_field( string $type, array $rule, $value, bool $matches ): void {
+		$source    = $this->build_text_field( 'source', 'Source', array( 'type' => $type ) );
+		$submitted = null === $value ? array() : array( 'source' => $value );
+
+		$this->assertSame( $matches ? '' : 'target', $this->verified_list( $source, $this->conditions( $rule ), $submitted ), 'Show' );
+		$this->assertSame( $matches ? 'target' : '', $this->verified_list( $source, $this->conditions( $rule, 'Hide' ), $submitted ), 'Hide' );
+	}
+
+	/**
+	 * @return array<string, array{array<string, mixed>, string, bool}>
+	 */
+	public function licensed_rule_cases(): array {
+		$between = array( 'operators' => 'between', 'cond-between-interval' => array( 'from' => '2', 'to' => '4' ) );
+
+		return array(
+			'constant is'          => array( array( 'operators' => 'is', 'element_constant' => 'Yes' ), 'Yes', true ),
+			'contains'             => array( array( 'operators' => 'contains', 'element_constant' => 'es' ), 'Yes', true ),
+			'contains case'        => array( array( 'operators' => 'contains', 'element_constant' => 'ES' ), 'Yes', false ),
+			'does not contain'     => array( array( 'operators' => 'not-contains', 'element_constant' => 'x' ), 'Yes', false ),
+			'between edge'         => array( $between, '4', true ),
+			'between outside'      => array( $between, '4.5', false ),
+			'multiple'             => array( array( 'operators' => 'number-multiplier', 'element_constant' => '3' ), '9', true ),
+			'multiple of zero'     => array( array( 'operators' => 'number-multiplier', 'element_constant' => '0.0' ), '9', false ),
+			'regex flags'          => array( array( 'operators' => 'regex', 'element_constant' => '/^yes$/i' ), 'YES', true ),
+			'regex bare'           => array( array( 'operators' => 'regex', 'element_constant' => '^\d+$' ), 'x1', false ),
+		);
+	}
+
+	/**
+	 * @dataProvider licensed_rule_cases
+	 *
+	 * @param array<string, mixed> $rule    Rule entries.
+	 * @param string               $value   Submitted source value.
+	 * @param bool                 $matches Whether the browser's rule matches.
+	 *
+	 * @return void
+	 */
+	public function test_licensed_rules_decide_the_claim( array $rule, string $value, bool $matches ): void {
+		$evaluator = new \PPOM\Conditions\RuleEvaluator( false, true );
+
+		$this->assertSame( $matches, $evaluator->matches( $rule, $value, false ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_regex_failures_do_not_help_a_submission(): void {
+		$evaluator = new \PPOM\Conditions\RuleEvaluator( false, true );
+
+		$this->assertNull( $evaluator->matches( array( 'operators' => 'regex', 'element_constant' => '(' ), 'x', true ), 'Unsupported pattern' );
+		$this->assertTrue( $evaluator->matches( array( 'operators' => 'regex', 'element_constant' => '^a$' ), "\xff", true ), 'Invalid text' );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_scripts_differ_on_blank_and_negated_values(): void {
+		$current = new \PPOM\Conditions\RuleEvaluator( false, true );
+		$legacy  = new \PPOM\Conditions\RuleEvaluator( true, true );
+		$without = array( 'operators' => 'not-contains', 'element_constant' => 'x' );
+
+		$this->assertTrue( $current->matches( array( 'operators' => 'any' ), array(), false ) );
+		$this->assertFalse( $legacy->matches( array( 'operators' => 'any' ), array(), false ) );
+		$this->assertTrue( $current->matches( array( 'operators' => 'odd-number' ), '', false ) );
+		$this->assertFalse( $legacy->matches( array( 'operators' => 'odd-number' ), '', false ) );
+		$this->assertFalse( $current->matches( $without, 'Yes', false ) );
+		$this->assertTrue( $legacy->matches( $without, 'Yes', false ) );
+		$this->assertTrue( $legacy->matches( $without, array( 'Yes', 'No' ), false ) );
+		$this->assertFalse( $legacy->matches( $without, array( 'Yes', 'x' ), false ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_binding_combines_rules(): void {
+		$source     = $this->build_select_field( 'source', 'Source', array( array( 'option' => 'A' ), array( 'option' => 'B' ) ) );
+		$conditions = array(
+			'visibility' => 'Show',
+			'bound'      => 'Any',
+			'rules'      => array(
+				array( 'elements' => 'source', 'operators' => 'is', 'element_values' => 'A' ),
+				array( 'elements' => 'source', 'operators' => 'is', 'element_values' => 'B' ),
+			),
+		);
+
+		$this->assertSame( '', $this->verified_list( $source, $conditions, array( 'source' => 'B' ) ) );
+		$conditions['bound'] = 'All';
+		$this->assertSame( 'target', $this->verified_list( $source, $conditions, array( 'source' => 'B' ) ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_unconditional_and_unknown_fields_cannot_be_claimed(): void {
+		$source = $this->build_text_field( 'source', 'Source' );
+		$rule   = $this->conditions( array( 'operators' => 'is', 'element_values' => 'Yes' ) );
+
+		$this->assertSame( 'target', $this->verified_list( $source, $rule, array( 'source' => 'No' ), 'plain,target,unknown' ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_repeated_fields_use_the_sources_of_their_own_repeat(): void {
+		$source    = $this->build_select_field( 'source', 'Source', array( array( 'option' => 'Yes' ) ) );
+		$rule      = $this->conditions( array( 'operators' => 'is', 'element_values' => 'Yes' ) );
+		$submitted = array( 'source' => 'No', 'source__clone_1' => 'Yes', 'source__clone_2' => 'No' );
+
+		$this->assertSame( 'target,target__clone_2', $this->verified_list( $source, $rule, $submitted, 'target,target__clone_1,target__clone_2' ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_image_source_uses_the_saved_label(): void {
+		$source  = array(
+			'type'      => 'image',
+			'title'     => 'Source',
+			'data_name' => 'source',
+			'images'    => array( array( 'id' => '7', 'title' => 'Gold' ), array( 'id' => '8', 'title' => 'Plain' ) ),
+		);
+		$rule    = $this->conditions( array( 'operators' => 'is', 'element_values' => 'Gold' ) );
+		$forged  = array( 'source' => array( wp_slash( (string) wp_json_encode( array( 'image_id' => '7', 'option_id' => 'gold', 'raw' => 'Plain' ) ) ) ) );
+		$genuine = array( 'source' => array( wp_slash( (string) wp_json_encode( array( 'image_id' => '8', 'option_id' => 'plain', 'raw' => 'Plain' ) ) ) ) );
+
+		$this->assertSame( '', $this->verified_list( $source, $rule, $forged ) );
+		$this->assertSame( 'target', $this->verified_list( $source, $rule, $genuine ) );
+	}
+
+	/**
+	 * @return array<string, array{array<string, mixed>, array<string, mixed>}>
+	 */
+	public function undecidable_cases(): array {
+		$is = array( 'operators' => 'is', 'element_values' => 'Yes' );
+
+		return array(
+			'unsupported source'  => array( array( 'type' => 'color' ), $is ),
+			'textarea source'     => array( array( 'type' => 'textarea' ), $is ),
+			'repeated template'   => array( array( 'cond_field_repeater_enable' => 'on' ), $is ),
+			'numeric image label' => array( array( 'type' => 'image', 'images' => array( array( 'id' => '7', 'title' => '5' ) ) ), $is ),
+			'withheld constant'   => array( array(), array( 'operators' => 'is', 'element_constant' => 'Yes' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider undecidable_cases
+	 *
+	 * @param array<string, mixed> $source Source field overrides.
+	 * @param array<string, mixed> $rule   Rule entries.
+	 *
+	 * @return void
+	 */
+	public function test_browser_answer_stands_when_settings_do_not_decide( array $source, array $rule ): void {
+		$field = $this->build_text_field( 'source', 'Source', $source );
+
+		foreach ( array( 'Yes', 'No' ) as $value ) {
+			$this->assertSame( 'target', $this->verified_list( $field, $this->conditions( $rule ), array( 'source' => $value ) ), $value );
+			$this->assertSame( 'target', $this->verified_list( $field, $this->conditions( $rule, 'Hide' ), array( 'source' => $value ) ), $value );
+		}
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_field_keeps_its_first_state_without_a_source(): void {
+		$other = $this->build_text_field( 'other', 'Other' );
+		$rule  = array( 'operators' => 'not', 'element_values' => 'Yes' );
+
+		$this->assertSame( 'target', $this->verified_list( $other, $this->conditions( $rule ), array() ) );
+		$this->assertSame( '', $this->verified_list( $other, $this->conditions( $rule, 'Hide' ), array() ) );
+	}
+
+	/**
+	 * Price matrix lookup skips another variation's matrix only through this list.
+	 *
+	 * @return void
+	 */
+	public function test_field_of_another_variation_stays_hidden(): void {
+		$products = $this->create_variable_product_with_variation( array(), array( 'regular_price' => '10' ) );
+		$product  = $products['product'];
+		$meta_id  = $this->insert_ppom_meta( array( $this->build_text_field( 'plain', 'Plain' ) ), $product->get_id() );
+		update_post_meta( $product->get_id(), PPOM_VARIATION_META_KEY, array( $meta_id => array( $products['variation']->get_id() ) ) );
+		$payload = array( 'fields' => array(), 'conditionally_hidden' => 'plain' );
+
+		$this->assertSame( $payload, FieldVisibility::verify_payload( $payload, $product->get_id(), 0 ) );
+		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
+	}
+}

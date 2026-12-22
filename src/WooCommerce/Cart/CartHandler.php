@@ -1958,9 +1958,9 @@ final class CartHandler {
 	 *
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 *
-	 * @return array<int, array<string, mixed>>
+	 * @return list<array<string, mixed>>
 	 */
-	private static function saved_option_rows( array $field_meta ) {
+	public static function saved_option_rows( array $field_meta ) {
 		$rows = array();
 
 		foreach ( array( 'options', 'images', 'audio' ) as $key ) {
@@ -1976,6 +1976,27 @@ final class CartHandler {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * Saved option rows whose id a submitted field value carries.
+	 *
+	 * @param array<string, mixed> $field_meta Saved field definition.
+	 * @param mixed                $value      Submitted value of the field.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public static function selected_option_rows( array $field_meta, $value ): array {
+		$submitted = self::submitted_option_tokens( $value );
+		$selected  = array();
+
+		foreach ( self::saved_option_rows( $field_meta ) as $row ) {
+			if ( array() !== array_intersect( self::saved_option_ids( $row, $field_meta ), $submitted ) ) {
+				$selected[] = $row;
+			}
+		}
+
+		return $selected;
 	}
 
 	/**
