@@ -80,7 +80,7 @@ final class OrderHandler {
 			}
 		}
 
-		$values['ppom'] = self::visible_order_payload( $values['ppom'] );
+		$values['ppom'] = self::visible_order_payload( $values['ppom'], (int) ( $values['product_id'] ?? 0 ) );
 
 		$values['ppom']['fields'] = self::posted_fields_without_cropper_payloads( $values['ppom']['fields'], $cropper_fields );
 
@@ -91,10 +91,11 @@ final class OrderHandler {
 	/**
 	 * Remove hidden fields and their auxiliary pricing/unit data before replay storage.
 	 *
-	 * @param array<string, mixed> $ppom Cart payload.
+	 * @param array<string, mixed> $ppom       Cart payload.
+	 * @param int                  $product_id Parent product ID.
 	 * @return array<string, mixed>
 	 */
-	private static function visible_order_payload( array $ppom ): array {
+	private static function visible_order_payload( array $ppom, int $product_id ): array {
 		foreach ( array( 'fields', 'unit' ) as $key ) {
 			foreach ( isset( $ppom[ $key ] ) && is_array( $ppom[ $key ] ) ? $ppom[ $key ] : array() as $data_name => $value ) {
 				if ( Helpers::is_field_hidden_in_payload( (string) $data_name, $ppom ) ) {
@@ -106,8 +107,8 @@ final class OrderHandler {
 			unset( $ppom['unit'] );
 		}
 
-		$is_visible = static function ( $row ) use ( $ppom ): bool {
-			return ! is_array( $row ) || ! isset( $row['data_name'] ) || ! is_scalar( $row['data_name'] ) || ! Helpers::is_field_hidden_in_payload( (string) $row['data_name'], $ppom );
+		$is_visible = static function ( $row ) use ( $ppom, $product_id ): bool {
+			return ! FieldVisibility::is_price_row_hidden( $row, $ppom, $product_id );
 		};
 		foreach ( array( 'ppom_pricematrix', 'ppom_option_price' ) as $key ) {
 			$rows = isset( $ppom[ $key ] ) && is_string( $ppom[ $key ] ) ? json_decode( $ppom[ $key ], true ) : null;

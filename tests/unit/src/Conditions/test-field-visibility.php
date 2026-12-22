@@ -8,6 +8,8 @@
 require_once dirname( __DIR__, 2 ) . '/class-ppom-test-case.php';
 
 use PPOM\Conditions\FieldVisibility;
+use PPOM\WooCommerce\Cart\CartHandler;
+use PPOM\WooCommerce\Order\OrderHandler;
 
 class Test_Field_Visibility extends PPOM_Test_Case {
 
@@ -425,7 +427,129 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 		update_post_meta( $product->get_id(), PPOM_VARIATION_META_KEY, array( $groups[1] => array( $products['variation']->get_id() + 1000 ) ) );
 
 		$payload = array( 'fields' => array(), 'conditionally_hidden' => 'matrix' );
-		$this->assertSame( '', FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() )['conditionally_hidden'] );
+		$payload = FieldVisibility::verify_payload( $payload, $product->get_id(), $products['variation']->get_id() );
+		$fields  = \PPOM\Support\Helpers::has_field_by_type( $product->get_id(), 'pricematrix' );
+		$this->assertSame( array( $fields[0] ), FieldVisibility::shown_matrices( $fields, $payload, $product->get_id() ) );
+	}
+
+	/**
+	 * Fields sharing the data name `size`, the submitted `reveal` value and the matrix price of one item.
+	 *
+	 * @return array<string, array{list<array<string, mixed>>, string, float}>
+	 */
+	public function shared_matrix_groups(): array {
+		$cheap      = $this->build_price_matrix_field( 'size', array( array( 'option' => '1-10', 'price' => '5' ) ) );
+		$dear       = $this->build_price_matrix_field( 'size', array( array( 'option' => '1-10', 'price' => '8' ) ) );
+		$quantities = $this->build_quantities_field( 'size', 'Size', array( array( 'option' => 'Small', 'price' => '' ) ), array( 'unlink_order_qty' => 'on' ) );
+
+		return array(
+			'hidden matrix, shown quantities' => array( array( $this->revealed_by_yes( $cheap ), $quantities ), 'No', 10.0 ),
+			'shown matrix, shown quantities'  => array( array( $this->revealed_by_yes( $cheap ), $quantities ), 'Yes', 5.0 ),
+			'shown matrix, hidden quantities' => array( array( $cheap, $this->revealed_by_yes( $quantities ) ), 'No', 5.0 ),
+			'hidden matrix saved first'       => array( array( $this->revealed_by_yes( $cheap ), $dear ), 'No', 8.0 ),
+			'hidden matrix saved last'        => array( array( $dear, $this->revealed_by_yes( $cheap ) ), 'No', 8.0 ),
+		);
+	}
+
+	/**
+	 * @dataProvider shared_matrix_groups
+	 *
+	 * @param list<array<string, mixed>> $fields Fields sharing a data name.
+	 * @param string                     $reveal Submitted value the conditions read.
+	 * @param float                      $price  Expected line price.
+	 *
+	 * @return void
+	 */
+	public function test_only_a_shown_matrix_prices_a_shared_data_name( array $fields, string $reveal, float $price ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$this->insert_ppom_meta( array_merge( array( $this->build_reveal_field() ), $fields ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+
+		$payload = array( 'fields' => array( 'reveal' => $reveal ), 'conditionally_hidden' => 'size' );
+		$key     = $this->add_product_to_real_cart( $product->get_id(), $payload );
+		$this->assertNotFalse( $key );
+		$this->reload_real_cart_from_session();
+		WC()->cart->calculate_totals();
+		$line = WC()->cart->get_cart_item( $key );
+
+		$this->assertSame( $price, (float) $line['data']->get_price() );
+		$this->assertSame( $line['ppom'], FieldVisibility::verify_payload( $line['ppom'], $product->get_id(), 0 ) );
+	}
+
+	/**
+	 * @dataProvider shared_matrix_groups
+	 *
+	 * @param list<array<string, mixed>> $fields Fields sharing a data name.
+	 * @param string                     $reveal Submitted value the conditions read.
+	 * @param float                      $price  Expected line price.
+	 *
+	 * @return void
+	 */
+	public function test_legacy_pricing_selects_only_a_shown_matrix_of_a_shared_data_name( array $fields, string $reveal, float $price ): void {
+		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
+		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
+		$meta_id = $this->insert_ppom_meta( array_merge( array( $this->build_reveal_field() ), $fields ), $product->get_id() );
+		$this->initialize_woocommerce_checkout_context();
+
+		$payload = array(
+			'fields'               => array( 'id' => $meta_id, 'reveal' => $reveal ),
+			'conditionally_hidden' => 'size',
+			'ppom_option_price'    => wp_json_encode( array( array( 'apply' => 'matrix', 'data_name' => 'size', 'price' => '1' ) ) ),
+		);
+		$key     = $this->add_product_to_real_cart( $product->get_id(), $payload );
+		$this->assertNotFalse( $key );
+		$line         = WC()->cart->get_cart_item( $key );
+		$line['data'] = wc_get_product( $product->get_id() );
+		$line         = CartHandler::update_cart_fees( $line, $line );
+
+		$this->assertSame( $price, (float) $line['data']->get_price() );
+	}
+
+	/**
+	 * @dataProvider shared_matrix_groups
+	 *
+	 * @param list<array<string, mixed>> $fields Fields sharing a data name.
+	 * @param string                     $reveal Submitted value the conditions read.
+	 * @param float                      $price  Expected line price; the base price means no shown matrix.
+	 *
+	 * @return void
+	 */
+	public function test_quantity_limit_and_order_follow_the_shown_matrix_of_a_shared_data_name( array $fields, string $reveal, float $price ): void {
+		$product = $this->create_simple_product();
+		$this->insert_ppom_meta( array_merge( array( $this->build_reveal_field() ), $fields ), $product->get_id() );
+
+		$payload = array(
+			'fields'               => array( 'reveal' => $reveal ),
+			'conditionally_hidden' => 'size',
+			'ppom_pricematrix'     => wp_json_encode( array( '1-10' => array( 'raw' => '1-10', 'data_name' => 'size' ) ) ),
+		);
+		$line    = array( 'product_id' => $product->get_id(), 'ppom' => FieldVisibility::verify_payload( $payload, $product->get_id(), 0 ) );
+
+		$this->assertSame( 10.0 === $price ? null : '10', ppom_get_cart_item_max_quantity( $line ) );
+
+		$item = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		OrderHandler::order_item_meta( $item, 'key', $line, new WC_Order() );
+		$this->assertSame( 10.0 !== $price, isset( $item->get_meta( '_ppom_fields' )['ppom_pricematrix'] ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_required_quantities_stay_required_beside_a_hidden_matrix(): void {
+		$product = $this->create_simple_product( array( 'virtual' => true ) );
+		$this->insert_ppom_meta(
+			array(
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_price_matrix_field( 'size', array( array( 'option' => '1-10', 'price' => '5' ) ) ) ),
+				$this->build_quantities_field( 'size', 'Size', array( array( 'option' => 'Small', 'price' => '2' ) ), array( 'required' => 'on' ) ),
+			),
+			$product->get_id()
+		);
+		$this->initialize_woocommerce_checkout_context();
+
+		$payload = array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'size' );
+		$this->assertFalse( $this->add_product_to_real_cart( $product->get_id(), $payload ) );
 	}
 
 	/**

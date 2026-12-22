@@ -5881,30 +5881,6 @@ parameters:
 			path: src/Support/Helpers.php
 
 		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:get_price_matrix_chunk\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:get_price_matrix_chunk\(\) has parameter \$option_prices with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:get_price_matrix_chunk\(\) has parameter \$ppom_item_order_qty with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
-			message: '#^Method PPOM\\Support\\Helpers\:\:get_price_matrix_chunk\(\) has parameter \$product with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Support/Helpers.php
-
-		-
 			message: '#^Method PPOM\\Support\\Helpers\:\:get_price_mode\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -6489,12 +6465,6 @@ parameters:
 		-
 			message: '#^Method PPOM\\WooCommerce\\Cart\\CartHandler\:\:add_to_cart_quantity\(\) has parameter \$quantity with no type specified\.$#'
 			identifier: missingType.parameter
-			count: 1
-			path: src/WooCommerce/Cart/CartHandler.php
-
-		-
-			message: '#^Method PPOM\\WooCommerce\\Cart\\CartHandler\:\:apply_price_matrix_chunk_to_line_components\(\) has parameter \$matrix_found with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
 			count: 1
 			path: src/WooCommerce/Cart/CartHandler.php
 

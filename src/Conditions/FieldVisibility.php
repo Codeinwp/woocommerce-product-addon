@@ -29,6 +29,13 @@ final class FieldVisibility {
 	private const CLONE_MARKER = '__clone_';
 
 	/**
+	 * Separates a shared data name from the position of one of its price matrices.
+	 *
+	 * Data names are sanitized keys, so they never contain it.
+	 */
+	private const MATRIX_MARKER = '#';
+
+	/**
 	 * Source types that submit the value their conditions compare.
 	 */
 	private const VALUE_TYPES = array( 'select', 'radio', 'switcher', 'text', 'email', 'number', 'date', 'checkbox' );
@@ -125,6 +132,9 @@ final class FieldVisibility {
 	/**
 	 * Limits a payload's hidden list to fields the saved conditions can hide.
 	 *
+	 * A price matrix that shares its data name gets an entry of its own, which
+	 * `shown_matrices()` reads.
+	 *
 	 * @param array<string, mixed> $ppom         PPOM payload, slashed as WordPress provides it.
 	 * @param int                  $product_id   Product the payload belongs to.
 	 * @param int                  $variation_id Selected variation, or 0.
@@ -140,12 +150,146 @@ final class FieldVisibility {
 		$submitted  = isset( $ppom['fields'] ) && is_array( $ppom['fields'] ) ? $ppom['fields'] : array();
 		$visibility = new self( (array) $meta->fields, $submitted, $product_id, $variation_id );
 
-		$ppom['conditionally_hidden'] = implode(
-			',',
-			array_filter( explode( ',', $ppom['conditionally_hidden'] ), array( $visibility, 'can_be_hidden' ) )
-		);
+		$verified = array();
+		foreach ( explode( ',', $ppom['conditionally_hidden'] ) as $claim ) {
+			$verified = array_merge( $verified, $visibility->verified_entries( explode( self::MATRIX_MARKER, $claim, 2 )[0] ) );
+		}
+
+		$ppom['conditionally_hidden'] = implode( ',', array_unique( $verified ) );
 
 		return $ppom;
+	}
+
+	/**
+	 * Price matrices a verified payload leaves visible.
+	 *
+	 * @param array<array-key, array<string, mixed>> $matrices   Saved price matrices of the product, in form order.
+	 * @param array<string, mixed>                   $ppom       Verified PPOM payload.
+	 * @param int                                    $product_id Product the payload belongs to.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public static function shown_matrices( array $matrices, array $ppom, int $product_id ): array {
+		$shown     = array();
+		$positions = array();
+
+		foreach ( $matrices as $matrix ) {
+			$data_name = (string) ( $matrix['data_name'] ?? '' );
+			$key       = sanitize_key( $data_name );
+			$position  = $positions[ $key ] ?? 0;
+
+			$positions[ $key ] = $position + 1;
+
+			if ( Helpers::is_field_hidden_in_payload( $key . self::MATRIX_MARKER . $position, $ppom ) ) {
+				continue;
+			}
+
+			// The plain entry of a shared name is about the field that submits it.
+			if ( ! Helpers::is_field_hidden_in_payload( $data_name, $ppom ) || self::is_shared_name( $key, $product_id ) ) {
+				$shown[] = $matrix;
+			}
+		}
+
+		return $shown;
+	}
+
+	/**
+	 * Whether a verified payload hides every price matrix with a data name.
+	 *
+	 * @param string               $data_name  Data name of the matrix.
+	 * @param array<string, mixed> $ppom       Verified PPOM payload.
+	 * @param int                  $product_id Product the payload belongs to, or 0 when unknown.
+	 *
+	 * @return bool
+	 */
+	public static function is_matrix_hidden( string $data_name, array $ppom, int $product_id ): bool {
+		$matrices = array();
+		foreach ( $product_id ? (array) Helpers::has_field_by_type( $product_id, 'pricematrix' ) : array() as $matrix ) {
+			if ( is_array( $matrix ) && ( $matrix['data_name'] ?? '' ) === $data_name ) {
+				$matrices[] = $matrix;
+			}
+		}
+
+		return array() === $matrices
+			? Helpers::is_field_hidden_in_payload( $data_name, $ppom )
+			: array() === self::shown_matrices( $matrices, $ppom, $product_id );
+	}
+
+	/**
+	 * Whether a verified payload hides the field that a price row belongs to.
+	 *
+	 * @param mixed                $row        Posted row: a price matrix range has no `apply`.
+	 * @param array<string, mixed> $ppom       Verified PPOM payload.
+	 * @param int                  $product_id Product the payload belongs to.
+	 *
+	 * @return bool
+	 */
+	public static function is_price_row_hidden( $row, array $ppom, int $product_id ): bool {
+		if ( ! is_array( $row ) || ! isset( $row['data_name'] ) || ! is_scalar( $row['data_name'] ) ) {
+			return false;
+		}
+
+		$data_name = (string) $row['data_name'];
+
+		return in_array( $row['apply'] ?? 'matrix', array( 'matrix', 'matrix_discount' ), true )
+			? self::is_matrix_hidden( $data_name, $ppom, $product_id )
+			: Helpers::is_field_hidden_in_payload( $data_name, $ppom );
+	}
+
+	/**
+	 * Whether several saved fields of a product use one data name.
+	 *
+	 * @param string $key        Sanitized data name.
+	 * @param int    $product_id Product ID.
+	 *
+	 * @return bool
+	 */
+	private static function is_shared_name( string $key, int $product_id ): bool {
+		$meta  = new PPOM_Meta( $product_id );
+		$count = 0;
+		foreach ( (array) $meta->fields as $field ) {
+			if ( is_array( $field ) && ! empty( $field['data_name'] ) && sanitize_key( $field['data_name'] ) === $key ) {
+				++$count;
+			}
+		}
+
+		return $count > 1;
+	}
+
+	/**
+	 * Hidden-list entries that stand for one reported data name.
+	 *
+	 * @param string $data_name Reported data name.
+	 *
+	 * @return list<string>
+	 */
+	private function verified_entries( string $data_name ): array {
+		$parts   = explode( self::CLONE_MARKER, $data_name, 2 );
+		$field   = $this->fields[ sanitize_key( $parts[0] ) ] ?? null;
+		$entries = array();
+
+		if ( null !== $field && $this->can_be_hidden( $field, isset( $parts[1] ) ? self::CLONE_MARKER . $parts[1] : '' ) ) {
+			$entries[] = $data_name;
+		}
+
+		$key     = sanitize_key( $data_name );
+		$sharing = $this->definitions[ $key ] ?? array();
+		if ( count( $sharing ) < 2 ) {
+			return $entries;
+		}
+
+		$position = 0;
+		foreach ( $sharing as $definition ) {
+			if ( 'pricematrix' !== ( $definition['type'] ?? '' ) ) {
+				continue;
+			}
+			if ( $this->can_be_hidden( $definition, '' ) ) {
+				$entries[] = $key . self::MATRIX_MARKER . $position;
+			}
+			++$position;
+		}
+
+		return $entries;
 	}
 
 	/**
@@ -154,18 +298,12 @@ final class FieldVisibility {
 	 * Conditions the server cannot evaluate keep the browser's answer: refusing
 	 * it would block every shopper of that product.
 	 *
-	 * @param string $data_name Reported data name.
+	 * @param array<string, mixed> $field        Saved field definition.
+	 * @param string               $clone_suffix Suffix shared by the fields of one repeat, or empty.
 	 *
 	 * @return bool
 	 */
-	private function can_be_hidden( string $data_name ): bool {
-		$parts = explode( self::CLONE_MARKER, $data_name, 2 );
-		$field = $this->fields[ sanitize_key( $parts[0] ) ] ?? null;
-
-		if ( null === $field ) {
-			return false;
-		}
-
+	private function can_be_hidden( array $field, string $clone_suffix ): bool {
 		if ( ! $this->is_on_form( $field ) ) {
 			return true;
 		}
@@ -174,7 +312,7 @@ final class FieldVisibility {
 			return false;
 		}
 
-		return true !== $this->is_shown( $field['conditions'], isset( $parts[1] ) ? self::CLONE_MARKER . $parts[1] : '' );
+		return true !== $this->is_shown( $field['conditions'], $clone_suffix );
 	}
 
 	/**

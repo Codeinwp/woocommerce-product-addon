@@ -14,6 +14,7 @@ namespace PPOM\Support;
 
 use PPOM_Meta;
 use PPOM\Arrays\Settings;
+use PPOM\Conditions\FieldVisibility;
 use PPOM\Conditions\RuleEvaluator;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
@@ -1985,7 +1986,7 @@ final class Helpers {
 		if ( isset( $cart_item['ppom']['ppom_pricematrix'] ) ) {
 			$matrix       = (array) json_decode( stripslashes( $cart_item['ppom']['ppom_pricematrix'] ) );
 			$last_range   = end( $matrix );
-			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && self::is_field_hidden_in_payload( (string) $last_range->data_name, $cart_item['ppom'] ) ) {
+			if ( isset( $last_range->data_name ) && is_scalar( $last_range->data_name ) && FieldVisibility::is_matrix_hidden( (string) $last_range->data_name, $cart_item['ppom'], (int) ( $cart_item['product_id'] ?? 0 ) ) ) {
 				return null;
 			}
 			$qty_ranges   = explode( '-', $last_range->raw );
@@ -2547,39 +2548,57 @@ final class Helpers {
 		return apply_filters( 'ppom_woocommerce_price', $formatted_price );
 	}
 
-	// If price set by pricematrix in cart return matrix
-	public static function get_price_matrix_chunk( $product, $option_prices, $ppom_item_order_qty ) {
+	/**
+	 * Last price matrix that a legacy option price row names.
+	 *
+	 * @param array<array-key, array<string, mixed>>      $matrices      Saved price matrices.
+	 * @param array<array-key, array<string, mixed>>|null $option_prices Legacy option price rows.
+	 *
+	 * @return array<string, mixed> Matrix field definition, or an empty array.
+	 */
+	private static function legacy_selected_matrix( array $matrices, $option_prices ): array {
+		$names = array();
+		foreach ( (array) $option_prices as $row ) {
+			if ( isset( $row['apply'], $row['data_name'] ) && in_array( $row['apply'], array( 'matrix_discount', 'matrix' ), true ) ) {
+				$names[] = $row['data_name'];
+			}
+		}
+
+		foreach ( array_reverse( $matrices ) as $matrix ) {
+			if ( in_array( $matrix['data_name'], $names, true ) ) {
+				return $matrix;
+			}
+		}
+
+		return array();
+	}
+
+	/**
+	 * Resolves the price matrix range that a legacy cart line selected.
+	 *
+	 * @param \WC_Product                      $product             Product the line is priced from.
+	 * @param array<array<string, mixed>>|null $option_prices       Legacy option price rows.
+	 * @param float|int                        $ppom_item_order_qty Quantity that picks the range.
+	 * @param array<string, mixed>|null        $ppom                Cart line payload, or null to consider every matrix.
+	 *
+	 * @return array<string, mixed>|string
+	 */
+	public static function get_price_matrix_chunk( $product, $option_prices, $ppom_item_order_qty, ?array $ppom = null ) {
 
 		$matrix_found = '';
 
 		$pricematrix_field = self::has_field_by_type( self::get_product_id( $product ), 'pricematrix' );
 		// self::pa($pricematrix_field);
 
+		if ( $pricematrix_field && null !== $ppom ) {
+			$pricematrix_field = FieldVisibility::shown_matrices( $pricematrix_field, $ppom, (int) self::get_product_id( $product ) );
+		}
+
 		if ( ! $pricematrix_field ) {
 			return $matrix_found;
 		}
 
-		if ( count( $pricematrix_field ) > 0 ) {
-
-			foreach ( $pricematrix_field as $pm ) {
-
-				// iterecting option_prices
-				foreach ( $option_prices as $op ) {
-
-					if ( ! isset( $op['apply'], $op['data_name'] ) || ! in_array( $op['apply'], array( 'matrix_discount', 'matrix' ), true ) ) {
-						continue;
-					}
-
-					if ( $op['data_name'] === $pm['data_name'] ) {
-						$pricematrix_field = $pm;
-						break;
-					}
-				}
-			}
-
-			// $pricematrix_field = $pricematrix_field[0];
-			$matrix_found = self::extract_matrix_by_quantity( $pricematrix_field, $product, $ppom_item_order_qty );
-		}
+		$matrix_found = self::extract_matrix_by_quantity( self::legacy_selected_matrix( $pricematrix_field, $option_prices ), $product, $ppom_item_order_qty );
 
 		return apply_filters( 'ppom_price_matrix_found_in_cart', $matrix_found, $product, $option_prices );
 	}

@@ -134,7 +134,7 @@ final class CartHandler {
 	/**
 	 * Applies a resolved price-matrix chunk to base price and/or discount accumulator (legacy cart line).
 	 *
-	 * @param array     $matrix_found                 Chunk from `Helpers::get_price_matrix_chunk()`.
+	 * @param array<string, mixed>|string $matrix_found Chunk from `Helpers::get_price_matrix_chunk()`.
 	 * @param float|int $ppom_item_org_price          Product base subtotal before matrix override.
 	 * @param float|int $total_option_price           Summed variable option prices.
 	 * @param float|int $ppon_onetime_cost            Summed onetime option prices.
@@ -153,7 +153,7 @@ final class CartHandler {
 		$ppom_quantities_usebaseprice,
 		$ppom_item_order_qty
 	) {
-		if ( empty( $matrix_found ) ) {
+		if ( ! is_array( $matrix_found ) || array() === $matrix_found ) {
 			return array(
 				'replace_org_price' => false,
 				'org_price'         => $ppom_item_org_price,
@@ -613,7 +613,7 @@ final class CartHandler {
 		$ppom_item_order_qty   = $matrix_ctx['matrix_order_qty'];
 
 		// Check if price is set by matrix
-		$matrix_found = Helpers::get_price_matrix_chunk( $wc_product, $option_prices, $ppom_item_order_qty );
+		$matrix_found = Helpers::get_price_matrix_chunk( $wc_product, $option_prices, $ppom_item_order_qty, $values['ppom'] );
 		// ppom_pa($matrix_found);
 
 		$pricing_state = array(
@@ -1021,7 +1021,7 @@ final class CartHandler {
 	 */
 	private static function legacy_option_price_rows( array $ppom, int $product_id, int $variation_id, \WC_Product $line_product ): array {
 		$ppom         = Helpers::filter_ppom_payload_by_active_variation( $ppom, $product_id, $variation_id );
-		$rows         = self::unpriced_payload_rows( $ppom );
+		$rows         = self::unpriced_payload_rows( $ppom, $product_id );
 		$fields       = self::posted_fields( $ppom );
 		$attached_ids = self::attached_field_group_ids( $product_id, $fields );
 
@@ -1052,16 +1052,17 @@ final class CartHandler {
 	/**
 	 * Posted rows whose apply the legacy pricing never takes an amount from.
 	 *
-	 * @param array<string, mixed> $ppom Cart item PPOM payload.
+	 * @param array<string, mixed> $ppom       Cart item PPOM payload.
+	 * @param int                  $product_id Parent product ID.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private static function unpriced_payload_rows( array $ppom ): array {
+	private static function unpriced_payload_rows( array $ppom, int $product_id ): array {
 		$posted = isset( $ppom['ppom_option_price'] ) && is_string( $ppom['ppom_option_price'] ) ? json_decode( wp_unslash( $ppom['ppom_option_price'] ), true ) : array();
 		$rows   = array();
 
 		foreach ( is_array( $posted ) ? $posted : array() as $row ) {
-			if ( is_array( $row ) && isset( $row['data_name'] ) && ( ! is_string( $row['data_name'] ) || Helpers::is_field_hidden_in_payload( $row['data_name'], $ppom ) ) ) {
+			if ( is_array( $row ) && isset( $row['data_name'] ) && ( ! is_string( $row['data_name'] ) || FieldVisibility::is_price_row_hidden( $row, $ppom, $product_id ) ) ) {
 				continue;
 			}
 			if ( is_array( $row ) && isset( $row['apply'] ) && in_array( $row['apply'], self::LEGACY_UNPRICED_APPLIES, true ) ) {
