@@ -10,6 +10,7 @@
 
 namespace PPOM\WooCommerce\Order;
 
+use PPOM\Conditions\FieldVisibility;
 use PPOM\Files\Handler;
 use PPOM\Support\Helpers;
 use PPOM\WooCommerce\Cart\CartHandler;
@@ -466,6 +467,11 @@ final class OrderHandler {
 		$product_id = is_object( $item ) && method_exists( $item, 'get_product_id' ) ? (int) $item->get_product_id() : 0;
 
 		$cart_item_data['ppom'] = Handler::retain_owned_uploads( $cart_item_data['ppom'], $product_id );
+
+		if ( is_array( $cart_item_data['ppom'] ) ) {
+			$variation_id           = is_object( $item ) && method_exists( $item, 'get_variation_id' ) ? (int) $item->get_variation_id() : 0;
+			$cart_item_data['ppom'] = wp_unslash( FieldVisibility::verify_payload( wp_slash( $cart_item_data['ppom'] ), $product_id, $variation_id ) );
+		}
 
 		$cart_item_data[ Handler::VERIFIED_FILES_KEY ] = Handler::payload_file_names( $cart_item_data['ppom'] );
 

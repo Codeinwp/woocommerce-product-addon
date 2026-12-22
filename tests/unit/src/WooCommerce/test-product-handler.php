@@ -517,6 +517,44 @@ class Test_Product_Handler extends PPOM_Test_Case {
 	/**
 	 * @return void
 	 */
+	public function test_reorder_drops_a_forged_hide_saved_on_the_order(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+		$item    = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$payload = array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' );
+
+		$forged = ppom_retain_owned_reorder_files( array( 'ppom' => $payload ), $item );
+		$this->assertSame( '', $forged['ppom']['conditionally_hidden'] );
+
+		$payload['fields']['reveal'] = 'No';
+		$genuine                     = ppom_retain_owned_reorder_files( array( 'ppom' => $payload ), $item );
+		$this->assertSame( 'materials', $genuine['ppom']['conditionally_hidden'] );
+	}
+
+	/**
+	 * Order meta is stored without the slashes a posted payload has.
+	 *
+	 * @return void
+	 */
+	public function test_reorder_reads_a_saved_image_with_a_quote_in_its_label(): void {
+		$product = $this->create_simple_product();
+		$image   = array( 'type' => 'image', 'title' => 'Pipe', 'data_name' => 'pipe', 'images' => array( array( 'id' => '7', 'title' => '5" pipe' ) ) );
+		$note    = $this->revealed_by_yes( $this->build_text_field( 'note', 'Note' ) );
+
+		$note['conditions']['rules'] = array( array( 'elements' => 'pipe', 'operators' => 'is', 'element_values' => '5" pipe' ) );
+		$this->insert_ppom_meta( array( $image, $note ), $product->get_id() );
+
+		$item = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$fields = array( 'pipe' => array( (string) wp_json_encode( array( 'image_id' => '7', 'title' => '5" pipe' ) ) ) );
+		$data   = ppom_retain_owned_reorder_files( array( 'ppom' => array( 'fields' => $fields, 'conditionally_hidden' => 'note' ) ), $item );
+
+		$this->assertSame( array( 'fields' => $fields, 'conditionally_hidden' => '' ), $data['ppom'] );
+	}
+
+	/**
+	 * @return void
+	 */
 	public function test_express_buttons_kept_when_ppom_fields_are_inactive() {
 		$product = $this->create_simple_product();
 		$this->insert_ppom_meta( array( $this->build_text_field( 'engraving', 'Engraving', array( 'status' => 'off' ) ) ), $product->get_id() );
