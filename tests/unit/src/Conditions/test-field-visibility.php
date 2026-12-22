@@ -593,6 +593,38 @@ class Test_Field_Visibility extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Saved pattern, ticked options and the legacy result.
+	 *
+	 * @return array<string, array{array<string, mixed>, list<string>, bool|null}>
+	 */
+	public function legacy_checkbox_rules(): array {
+		return array(
+			'flag PHP cannot run'   => array( array( 'operators' => 'regex', 'element_constant' => '/^x$/y' ), array( 'x' ), null ),
+			'escape PHP cannot run' => array( array( 'operators' => 'regex', 'element_constant' => str_repeat( chr( 92 ), 2 ) . 'u0078' ), array( 'a', 'x' ), null ),
+			'nothing ticked'        => array( array( 'operators' => 'regex', 'element_constant' => '/^x$/y' ), array(), false ),
+			'one match'             => array( array( 'operators' => 'regex', 'element_constant' => '^x$' ), array( 'a', 'x' ), true ),
+			'no match'              => array( array( 'operators' => 'regex', 'element_constant' => '^x$' ), array( 'a' ), false ),
+			'contained once'        => array( array( 'operators' => 'not-contains', 'element_constant' => 'x' ), array( 'a', 'x' ), false ),
+			'never contained'       => array( array( 'operators' => 'not-contains', 'element_constant' => 'x' ), array( 'a', 'b' ), true ),
+		);
+	}
+
+	/**
+	 * @dataProvider legacy_checkbox_rules
+	 *
+	 * @param array<string, mixed> $rule    Rule entries.
+	 * @param list<string>         $ticked  Ticked options.
+	 * @param bool|null            $matches Expected result.
+	 *
+	 * @return void
+	 */
+	public function test_legacy_checkbox_rule_is_undecided_when_an_option_cannot_be_compared( array $rule, array $ticked, ?bool $matches ): void {
+		$evaluator = new \PPOM\Conditions\RuleEvaluator( true, true );
+
+		$this->assertSame( $matches, $evaluator->matches( $rule, $ticked, true ) );
+	}
+
+	/**
 	 * @return void
 	 */
 	public function test_malformed_saved_rule_is_left_out_of_the_page(): void {

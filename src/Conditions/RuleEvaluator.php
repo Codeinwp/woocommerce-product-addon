@@ -216,17 +216,23 @@ final class RuleEvaluator {
 	 * @param list<string>         $items      Selected values.
 	 * @param bool                 $on_failure Result when a regular expression fails.
 	 *
-	 * @return bool
+	 * @return bool|null Null when an item PHP cannot compare may decide the result.
 	 */
-	private function matches_any_item( array $rule, array $items, bool $on_failure ): bool {
+	private function matches_any_item( array $rule, array $items, bool $on_failure ): ?bool {
 		$operator = self::operator( $rule );
-		$matched  = 0;
+		$results  = array();
 
 		foreach ( $items as $item ) {
-			$matched += $this->compare( $operator, $item, $rule, $on_failure ) ? 1 : 0;
+			$results[] = $this->compare( $operator, $item, $rule, $on_failure );
 		}
 
-		return 'not-contains' === $operator ? count( $items ) === $matched : $matched > 0;
+		// One miss settles "does not contain"; one match settles every other operator.
+		$deciding = 'not-contains' !== $operator;
+		if ( in_array( $deciding, $results, true ) ) {
+			return $deciding;
+		}
+
+		return in_array( null, $results, true ) ? null : ! $deciding;
 	}
 
 	/**
