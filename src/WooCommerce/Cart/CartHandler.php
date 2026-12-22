@@ -11,6 +11,7 @@
 namespace PPOM\WooCommerce\Cart;
 
 use PPOM_Meta;
+use PPOM\Conditions\FieldVisibility;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
 use PPOM\Pricing\Engine;
@@ -420,6 +421,7 @@ final class CartHandler {
 		// The filter above receives raw $_POST and may mutate the payload, so
 		// re-scrub before it is stored: only this visitor's uploads persist.
 		$final_payload = Handler::retain_owned_uploads( $ppom_posted_fields, (int) $product_id, $verified );
+		$final_payload = FieldVisibility::verify_payload( $final_payload, (int) $product_id, (int) $variation_id );
 		if ( ! ProductHandler::validate_cart_payload( (int) $product_id, (int) $variation_id, $final_payload ) ) {
 			throw new \Exception();
 		}

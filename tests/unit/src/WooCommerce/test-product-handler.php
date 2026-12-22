@@ -406,6 +406,115 @@ class Test_Product_Handler extends PPOM_Test_Case {
 	}
 
 	/**
+	 * A $100 product whose required $30 material is shown once Reveal is Yes.
+	 *
+	 * @param string $ajax_validation Whether the group validates over AJAX: yes or no.
+	 *
+	 * @return WC_Product
+	 */
+	private function create_product_with_conditional_paid_field( string $ajax_validation = 'no' ) {
+		$product  = $this->create_simple_product( array( 'regular_price' => '100', 'virtual' => true ) );
+		$material = $this->build_select_field( 'materials', 'Materials', array( array( 'option' => 'Oak', 'price' => '30' ) ), array( 'required' => 'on' ) );
+		$this->insert_ppom_meta(
+			array( $this->build_reveal_field(), $this->revealed_by_yes( $material ) ),
+			$product->get_id(),
+			array( 'productmeta_validation' => $ajax_validation )
+		);
+		$this->initialize_woocommerce_checkout_context();
+
+		return $product;
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_store_api_add_item_rejects_a_forged_hide_of_a_shown_conditional_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$response = $this->store_api_add_item( $product->get_id(), array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'Materials is a required field', $response->get_data()['message'] );
+
+		$hidden = array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' );
+		$this->assertSame( 201, $this->store_api_add_item( $product->get_id(), $hidden )->get_status() );
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public function ajax_validation_modes(): array {
+		return array( 'server' => array( 'no' ), 'ajax' => array( 'yes' ) );
+	}
+
+	/**
+	 * @dataProvider ajax_validation_modes
+	 *
+	 * @param string $mode Whether the group validates over AJAX.
+	 *
+	 * @return void
+	 */
+	public function test_form_add_rejects_a_forged_hide_of_a_shown_conditional_field( string $mode ): void {
+		$product = $this->create_product_with_conditional_paid_field( $mode );
+
+		$forged = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertFalse( $forged );
+		$this->assertTrue( wc_has_notice( 'Materials is a required field', 'error' ) );
+
+		wc_clear_notices();
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'No' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertNotFalse( $key );
+		WC()->cart->calculate_totals();
+		$this->assertSame( 100.0, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_validation_rejects_a_forged_hide_of_a_shown_conditional_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$_POST['ppom'] = array( 'fields' => array( 'reveal' => 'Yes' ), 'conditionally_hidden' => 'materials' );
+		$this->assertFalse( ppom_check_validation( $product->get_id(), $_POST ) );
+
+		wc_clear_notices();
+		$_POST['ppom']['fields']['reveal'] = 'No';
+		$this->assertTrue( ppom_check_validation( $product->get_id(), $_POST ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_forged_hide_does_not_remove_the_price_or_order_value_of_a_submitted_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'reveal' => 'Yes', 'materials' => 'Oak' ), 'conditionally_hidden' => 'materials' ) );
+		$this->assertNotFalse( $key );
+		WC()->cart->calculate_totals();
+		$this->assertSame( 130.0, (float) WC()->cart->get_cart_item( $key )['data']->get_price() );
+
+		$saved = $this->get_first_order_item( $this->create_order_from_real_cart() )->get_meta( '_ppom_fields', true );
+		$this->assertSame( 'Oak', $saved['fields']['materials'] );
+	}
+
+	/**
+	 * A hidden repeat is not charged, so its value cannot stand in for the shown field.
+	 *
+	 * @return void
+	 */
+	public function test_value_of_a_hidden_repeat_does_not_satisfy_the_shown_field(): void {
+		$product = $this->create_product_with_conditional_paid_field();
+
+		$key = $this->add_product_to_real_cart(
+			$product->get_id(),
+			array(
+				'fields'               => array( 'reveal' => 'Yes', 'reveal__clone_1' => 'No', 'materials__clone_1' => 'Oak' ),
+				'conditionally_hidden' => 'materials__clone_1',
+			)
+		);
+		$this->assertFalse( $key );
+	}
+
+	/**
 	 * @return void
 	 */
 	public function test_express_buttons_kept_when_ppom_fields_are_inactive() {

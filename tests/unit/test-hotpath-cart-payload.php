@@ -23,7 +23,8 @@ class Test_Hotpath_Cart_Payload extends PPOM_Test_Case {
 
 		$this->insert_ppom_meta(
 			array(
-				$this->build_text_field( 'engraving', 'Engraving' ),
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_text_field( 'engraving', 'Engraving' ) ),
 				$this->build_select_field(
 					'plan',
 					'Plan',

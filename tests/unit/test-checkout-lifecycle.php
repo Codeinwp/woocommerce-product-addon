@@ -88,20 +88,15 @@ class Test_Checkout_Lifecycle extends PPOM_Test_Case {
 
 		$this->insert_ppom_meta(
 			array(
-				$this->build_text_field(
-					'engraving',
-					'Engraving',
-					array(
-						'required' => 'on',
-					)
-				),
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_text_field( 'engraving', 'Engraving', array( 'required' => 'on' ) ) ),
 			),
 			$product->get_id()
 		);
 
 		$_POST['ppom'] = array(
 			'fields'               => array(
-				'unrelated_field' => 'keep-validation-running',
+				'reveal' => 'No',
 			),
 			'conditionally_hidden' => 'engraving',
 		);
@@ -123,6 +118,8 @@ class Test_Checkout_Lifecycle extends PPOM_Test_Case {
 		$this->insert_ppom_meta(
 			array(
 				$this->build_text_field( 'engraving', 'Engraving' ),
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_text_field( 'hidden_note', 'Hidden Note' ) ),
 			),
 			$product->get_id()
 		);
