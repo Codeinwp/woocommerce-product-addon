@@ -21,6 +21,45 @@ namespace PPOM\Data;
 final class FieldGroupRepository {
 
 	/**
+	 * @var array<string, array<string, array<int, \stdClass>>>
+	 */
+	private $query_cache = array();
+
+	/**
+	 * Clears request-local reads after writes through either repository API.
+	 *
+	 * @param string $table Prefixed field-group table that changed.
+	 * @return void
+	 */
+	public function invalidate_cache( string $table ): void {
+		unset( $this->query_cache[ $table ] );
+	}
+
+	/**
+	 * @param string $sql Prepared SELECT query.
+	 * @return array<int, \stdClass>
+	 */
+	private function read_rows( string $sql ): array {
+		global $wpdb;
+		$table = $this->table_name();
+		if ( ! isset( $this->query_cache[ $table ][ $sql ] ) ) {
+			$rows = $wpdb->get_results( $sql );
+			if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) {
+				return array();
+			}
+			$this->query_cache[ $table ][ $sql ] = $rows;
+		}
+
+		// Settings filters and PPOM_Meta mutate rows; keep the stored data pristine.
+		return array_map(
+			static function ( \stdClass $row ): \stdClass {
+				return clone $row;
+			},
+			$this->query_cache[ $table ][ $sql ]
+		);
+	}
+
+	/**
 	 * @var self|null
 	 */
 	private static $instance;
@@ -48,22 +87,20 @@ final class FieldGroupRepository {
 	/**
 	 * Rows that have category or tag columns populated.
 	 *
-	 * @return array<int, object>
+	 * @return array<int, \stdClass>
 	 */
 	public function find_rows_with_categories_or_tags(): array {
-		global $wpdb;
 		$ppom_table = $this->table_name();
 		$qry        = "SELECT productmeta_id, productmeta_categories, productmeta_tags FROM {$ppom_table} WHERE productmeta_categories != '' OR productmeta_tags != ''";
-		$results    = $wpdb->get_results( $qry );
 
-		return is_array( $results ) ? $results : array();
+		return $this->read_rows( $qry );
 	}
 
 	/**
 	 * Full rows for one or more field-group IDs.
 	 *
 	 * @param array<int> $productmeta_ids Numeric IDs.
-	 * @return array<int, object>
+	 * @return array<int, \stdClass>
 	 */
 	public function get_rows_by_productmeta_ids( array $productmeta_ids ): array {
 		$productmeta_ids = array_values(
@@ -71,6 +108,9 @@ final class FieldGroupRepository {
 				array_map( 'absint', $productmeta_ids )
 			)
 		);
+
+		$productmeta_ids = array_unique( $productmeta_ids );
+		sort( $productmeta_ids, SORT_NUMERIC );
 
 		if ( array() === $productmeta_ids ) {
 			return array();
@@ -81,9 +121,8 @@ final class FieldGroupRepository {
 		$placeholders = implode( ', ', array_fill( 0, count( $productmeta_ids ), '%d' ) );
 		$sql          = "SELECT * FROM {$table} WHERE productmeta_id IN ({$placeholders})";
 		$prepared     = $wpdb->prepare( $sql, $productmeta_ids );
-		$results      = $wpdb->get_results( $prepared );
 
-		return is_array( $results ) ? $results : array();
+		return $this->read_rows( $prepared );
 	}
 
 	/**
@@ -91,23 +130,23 @@ final class FieldGroupRepository {
 	 * @return string|null JSON `the_meta` column.
 	 */
 	public function get_the_meta_json_by_productmeta_id( int $productmeta_id ): ?string {
-		global $wpdb;
-		$table  = $this->table_name();
-		$fields = $wpdb->get_var( $wpdb->prepare( "SELECT the_meta FROM {$table} WHERE productmeta_id = %d", $productmeta_id ) );
+		$row    = $this->get_row_by_productmeta_id( $productmeta_id );
+		$fields = $row->the_meta ?? null;
 
-		return is_string( $fields ) ? $fields : null;
+		return is_string( $fields ) && '' !== $fields ? $fields : null;
 	}
 
 	/**
 	 * @param int $productmeta_id Field-group ID.
-	 * @return object|null Full row.
+	 * @return \stdClass|null Full database row.
 	 */
 	public function get_row_by_productmeta_id( int $productmeta_id ): ?object {
-		global $wpdb;
-		$table         = $this->table_name();
-		$meta_settings = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE productmeta_id = %d", $productmeta_id ) );
+		if ( $productmeta_id <= 0 ) {
+			return null;
+		}
+		$rows = $this->get_rows_by_productmeta_ids( array( $productmeta_id ) );
 
-		return empty( $meta_settings ) ? null : $meta_settings;
+		return $rows[0] ?? null;
 	}
 
 	/**
@@ -118,6 +157,7 @@ final class FieldGroupRepository {
 	public function insert_row( array $data, array $format ): int {
 		global $wpdb;
 		$wpdb->insert( $this->table_name(), $data, $format );
+		$this->invalidate_cache( $this->table_name() );
 
 		return (int) $wpdb->insert_id;
 	}
@@ -132,33 +172,34 @@ final class FieldGroupRepository {
 	public function update_row( array $data, array $where, array $format, array $where_format ) {
 		global $wpdb;
 
-		return $wpdb->update( $this->table_name(), $data, $where, $format, $where_format );
+		$result = $wpdb->update( $this->table_name(), $data, $where, $format, $where_format );
+		$this->invalidate_cache( $this->table_name() );
+
+		return $result;
 	}
 
 	/**
 	 * Category and tag columns for attach UI.
 	 *
 	 * @param int $ppom_field_id Field-group ID.
-	 * @return array<string, string>
+	 * @return array{productmeta_categories: string|null, productmeta_tags: string|null}|array{}
 	 */
 	public function get_categories_tags_columns_by_id( int $ppom_field_id ): array {
-		global $wpdb;
-		$table = $this->table_name();
-		$rows  = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT productmeta_categories, productmeta_tags FROM {$table} WHERE productmeta_id = %d",
-				$ppom_field_id
-			),
-			ARRAY_A
-		);
+		$row = $this->get_row_by_productmeta_id( $ppom_field_id );
+		if ( null === $row ) {
+			return array();
+		}
 
-		return 0 < count( $rows ) && ! empty( $rows[0] ) ? $rows[0] : array();
+		return array(
+			'productmeta_categories' => isset( $row->productmeta_categories ) ? (string) $row->productmeta_categories : null,
+			'productmeta_tags'       => isset( $row->productmeta_tags ) ? (string) $row->productmeta_tags : null,
+		);
 	}
 
 	/**
 	 * Rows that have legacy inline JS or CSS (used to seed ppom_legacy_user option).
 	 *
-	 * @return array<int, object>
+	 * @return array<int, \stdClass>
 	 */
 	public function find_rows_with_inline_js_or_style(): array {
 		global $wpdb;
@@ -177,7 +218,10 @@ final class FieldGroupRepository {
 		global $wpdb;
 		$tbl_name = $this->table_name();
 
-		return $wpdb->query( $wpdb->prepare( "DELETE FROM {$tbl_name} WHERE productmeta_id = %d", $productmeta_id ) );
+		$result = $wpdb->query( $wpdb->prepare( "DELETE FROM {$tbl_name} WHERE productmeta_id = %d", $productmeta_id ) );
+		$this->invalidate_cache( $tbl_name );
+
+		return $result;
 	}
 
 	/**
@@ -199,6 +243,9 @@ final class FieldGroupRepository {
 		$del_ids_ph = implode( ', ', array_fill( 0, count( $del_ids ), '%d' ) );
 		$tbl_name   = $this->table_name();
 
-		return $wpdb->query( $wpdb->prepare( "DELETE FROM {$tbl_name} WHERE productmeta_id IN ({$del_ids_ph})", $del_ids ) );
+		$result = $wpdb->query( $wpdb->prepare( "DELETE FROM {$tbl_name} WHERE productmeta_id IN ({$del_ids_ph})", $del_ids ) );
+		$this->invalidate_cache( $tbl_name );
+
+		return $result;
 	}
 }
