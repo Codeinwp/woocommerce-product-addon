@@ -180,14 +180,16 @@ const PPOM_Validate = {
 				break;
 			case 'palettes':
 			case 'checkbox':
+				const max_checked =
+					( field.type === 'palettes' && field.max_selected ) ||
+					field.max_checked;
 				element_value = jQuery(
 					'input[name="ppom[fields][' + data_name + '][]"]:checked'
 				).length;
 				if (
 					( field.min_checked &&
 						element_value < Number( field.min_checked ) ) ||
-					( field.max_checked &&
-						element_value > Number( field.max_checked ) )
+					( max_checked && element_value > Number( max_checked ) )
 				) {
 					// console.log('no ok');
 					return false;

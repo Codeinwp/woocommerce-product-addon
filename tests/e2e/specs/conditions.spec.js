@@ -5,6 +5,7 @@ import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 
 import {
 	attachPpomGroupToProducts,
+	buildNumberField,
 	buildSelectField,
 	buildTextField,
 	createPpomGroup,
@@ -531,8 +532,7 @@ test.describe( 'Conditions', () => {
 		await expect( filled ).toBeHidden();
 		await expect( empty ).toBeVisible();
 
-		// Conditions v2 binds the text-input handler to `keyup` on .ppom-wrapper,
-		// so pressSequentially is required — fill() bypasses the keyboard.
+		// Typing updates the fields on `keyup`, before the input loses focus.
 		const note = textInputByName( page, inputId );
 		await note.click();
 		await note.pressSequentially( 'hello' );
@@ -543,6 +543,62 @@ test.describe( 'Conditions', () => {
 		await note.press( 'Backspace' );
 		await expect( filled ).toBeHidden();
 		await expect( empty ).toBeVisible();
+	} );
+
+	test( 'free: a number changed without the keyboard updates its dependent field', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		await ensureFreeTier( requestUtils );
+
+		const token = uniqueToken();
+		const sizeId = `size_${ token }`;
+		const product = await createSimpleProduct( requestUtils );
+		const { ppomId } = await createPpomGroup( requestUtils, {
+			groupName: `Conditions Number Change ${ token }`,
+			fields: [
+				buildNumberField( {
+					title: `Size ${ token }`,
+					dataName: sizeId,
+				} ),
+				buildTextField( {
+					title: 'Large size note',
+					dataName: `large_${ token }`,
+					logic: 'on',
+					conditions: {
+						visibility: 'Show',
+						bound: 'All',
+						rules: [
+							{
+								elements: sizeId,
+								operators: 'greater than',
+								element_values: '5',
+							},
+						],
+					},
+				} ),
+			],
+		} );
+
+		await attachPpomGroupToProducts( requestUtils, {
+			ppomId,
+			productIds: [ product.id ],
+		} );
+
+		await page.goto( `/?p=${ product.id }` );
+
+		const note = page.getByLabel( 'Large size note' );
+		const size = textInputByName( page, sizeId );
+		await expect( note ).toBeHidden();
+
+		// fill() sends no key events, like the spinner buttons or a paste.
+		await size.fill( '9' );
+		await size.blur();
+		await expect( note ).toBeVisible();
+
+		await size.fill( '2' );
+		await size.blur();
+		await expect( note ).toBeHidden();
 	} );
 
 	test( 'free: PRO-only contains operator does not activate at runtime', async ( {

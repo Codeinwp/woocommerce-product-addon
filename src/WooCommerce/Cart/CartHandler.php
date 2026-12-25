@@ -11,6 +11,7 @@
 namespace PPOM\WooCommerce\Cart;
 
 use PPOM_Meta;
+use PPOM\Conditions\FieldVisibility;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
 use PPOM\Pricing\Engine;
@@ -30,6 +31,11 @@ final class CartHandler {
 	 * fields fix the line quantity themselves.
 	 */
 	private const LINE_KEY = 'ppom_line_key';
+
+	/**
+	 * Cart item key marking a line whose hidden-field list the server checked.
+	 */
+	private const HIDDEN_LIST_VERIFIED_KEY = 'ppom_hidden_list_verified';
 
 	/**
 	 * Legacy `ppom_option_price` applies the line never takes an amount from, so posted rows may keep them.
@@ -128,7 +134,7 @@ final class CartHandler {
 	/**
 	 * Applies a resolved price-matrix chunk to base price and/or discount accumulator (legacy cart line).
 	 *
-	 * @param array     $matrix_found                 Chunk from `Helpers::get_price_matrix_chunk()`.
+	 * @param array<string, mixed>|string $matrix_found Chunk from `Helpers::get_price_matrix_chunk()`.
 	 * @param float|int $ppom_item_org_price          Product base subtotal before matrix override.
 	 * @param float|int $total_option_price           Summed variable option prices.
 	 * @param float|int $ppon_onetime_cost            Summed onetime option prices.
@@ -147,7 +153,7 @@ final class CartHandler {
 		$ppom_quantities_usebaseprice,
 		$ppom_item_order_qty
 	) {
-		if ( empty( $matrix_found ) ) {
+		if ( ! is_array( $matrix_found ) || array() === $matrix_found ) {
 			return array(
 				'replace_org_price' => false,
 				'org_price'         => $ppom_item_org_price,
@@ -420,6 +426,7 @@ final class CartHandler {
 		// The filter above receives raw $_POST and may mutate the payload, so
 		// re-scrub before it is stored: only this visitor's uploads persist.
 		$final_payload = Handler::retain_owned_uploads( $ppom_posted_fields, (int) $product_id, $verified );
+		$final_payload = FieldVisibility::verify_payload( $final_payload, (int) $product_id, (int) $variation_id );
 		if ( ! ProductHandler::validate_cart_payload( (int) $product_id, (int) $variation_id, $final_payload ) ) {
 			throw new \Exception();
 		}
@@ -434,6 +441,41 @@ final class CartHandler {
 		$cart[ Handler::VERIFIED_FILES_KEY ] = Handler::payload_file_names( $cart['ppom'] );
 
 		return self::separate_quantity_controlled_line( $cart, (int) $product_id );
+	}
+
+	/**
+	 * Checks the hidden-field list of a cart line that was stored without the check.
+	 *
+	 * Runs once per line: saved conditions follow the current language, while the
+	 * line keeps the values of the language it was added in.
+	 *
+	 * @param mixed $cart_item Cart item, normally an array.
+	 *
+	 * @return mixed
+	 */
+	public static function verify_line_hidden_list( $cart_item ) {
+		if ( ! is_array( $cart_item ) || ! isset( $cart_item['ppom'], $cart_item['product_id'] ) || ! is_array( $cart_item['ppom'] ) || ! empty( $cart_item[ self::HIDDEN_LIST_VERIFIED_KEY ] ) ) {
+			return $cart_item;
+		}
+
+		$cart_item['ppom'] = FieldVisibility::verify_payload( $cart_item['ppom'], (int) $cart_item['product_id'], (int) ( $cart_item['variation_id'] ?? 0 ) );
+
+		return self::mark_hidden_list_verified( $cart_item );
+	}
+
+	/**
+	 * Marks a line whose hidden-field list was checked before it reached the cart.
+	 *
+	 * @param mixed $cart_item Cart item, normally an array.
+	 *
+	 * @return mixed
+	 */
+	public static function mark_hidden_list_verified( $cart_item ) {
+		if ( is_array( $cart_item ) && isset( $cart_item['ppom'] ) ) {
+			$cart_item[ self::HIDDEN_LIST_VERIFIED_KEY ] = true;
+		}
+
+		return $cart_item;
 	}
 
 	/**
@@ -525,6 +567,8 @@ final class CartHandler {
 			return $cart_items;
 		}
 
+		// The raw session values can still hold an unchecked hidden list.
+		$values['ppom'] = $cart_items['ppom'] ?? $values['ppom'] ?? null;
 		if ( empty( $values['ppom'] ) || ! is_array( $values['ppom'] ) ) {
 			return $cart_items;
 		}
@@ -569,7 +613,7 @@ final class CartHandler {
 		$ppom_item_order_qty   = $matrix_ctx['matrix_order_qty'];
 
 		// Check if price is set by matrix
-		$matrix_found = Helpers::get_price_matrix_chunk( $wc_product, $option_prices, $ppom_item_order_qty );
+		$matrix_found = Helpers::get_price_matrix_chunk( $wc_product, $option_prices, $ppom_item_order_qty, $values['ppom'] );
 		// ppom_pa($matrix_found);
 
 		$pricing_state = array(
@@ -977,7 +1021,7 @@ final class CartHandler {
 	 */
 	private static function legacy_option_price_rows( array $ppom, int $product_id, int $variation_id, \WC_Product $line_product ): array {
 		$ppom         = Helpers::filter_ppom_payload_by_active_variation( $ppom, $product_id, $variation_id );
-		$rows         = self::unpriced_payload_rows( $ppom );
+		$rows         = self::unpriced_payload_rows( $ppom, $product_id );
 		$fields       = self::posted_fields( $ppom );
 		$attached_ids = self::attached_field_group_ids( $product_id, $fields );
 
@@ -1008,16 +1052,17 @@ final class CartHandler {
 	/**
 	 * Posted rows whose apply the legacy pricing never takes an amount from.
 	 *
-	 * @param array<string, mixed> $ppom Cart item PPOM payload.
+	 * @param array<string, mixed> $ppom       Cart item PPOM payload.
+	 * @param int                  $product_id Parent product ID.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private static function unpriced_payload_rows( array $ppom ): array {
+	private static function unpriced_payload_rows( array $ppom, int $product_id ): array {
 		$posted = isset( $ppom['ppom_option_price'] ) && is_string( $ppom['ppom_option_price'] ) ? json_decode( wp_unslash( $ppom['ppom_option_price'] ), true ) : array();
 		$rows   = array();
 
 		foreach ( is_array( $posted ) ? $posted : array() as $row ) {
-			if ( is_array( $row ) && isset( $row['data_name'] ) && ( ! is_string( $row['data_name'] ) || Helpers::is_field_hidden_in_payload( $row['data_name'], $ppom ) ) ) {
+			if ( is_array( $row ) && isset( $row['data_name'] ) && ( ! is_string( $row['data_name'] ) || FieldVisibility::is_price_row_hidden( $row, $ppom, $product_id ) ) ) {
 				continue;
 			}
 			if ( is_array( $row ) && isset( $row['apply'] ) && in_array( $row['apply'], self::LEGACY_UNPRICED_APPLIES, true ) ) {
@@ -1958,9 +2003,9 @@ final class CartHandler {
 	 *
 	 * @param array<string, mixed> $field_meta Saved field definition.
 	 *
-	 * @return array<int, array<string, mixed>>
+	 * @return list<array<string, mixed>>
 	 */
-	private static function saved_option_rows( array $field_meta ) {
+	public static function saved_option_rows( array $field_meta ) {
 		$rows = array();
 
 		foreach ( array( 'options', 'images', 'audio' ) as $key ) {
@@ -1976,6 +2021,27 @@ final class CartHandler {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * Saved option rows whose id a submitted field value carries.
+	 *
+	 * @param array<string, mixed> $field_meta Saved field definition.
+	 * @param mixed                $value      Submitted value of the field.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public static function selected_option_rows( array $field_meta, $value ): array {
+		$submitted = self::submitted_option_tokens( $value );
+		$selected  = array();
+
+		foreach ( self::saved_option_rows( $field_meta ) as $row ) {
+			if ( array() !== array_intersect( self::saved_option_ids( $row, $field_meta ), $submitted ) ) {
+				$selected[] = $row;
+			}
+		}
+
+		return $selected;
 	}
 
 	/**

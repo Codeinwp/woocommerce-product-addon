@@ -20,6 +20,7 @@ export {
 	buildHtmlField,
 	buildImageField,
 	buildNumberField,
+	buildPalettesField,
 	buildPriceMatrixField,
 	buildQuantitiesField,
 	buildSelectField,

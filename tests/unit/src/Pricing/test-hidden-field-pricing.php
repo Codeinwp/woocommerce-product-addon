@@ -56,7 +56,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	public function test_matrix_visibility_controls_cart_quantity_limit( bool $hidden ): void {
 		$product = $this->create_simple_product();
 		$field   = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) );
-		$this->insert_ppom_meta( array( $field ), $product->get_id() );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $field ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$ranges = \PPOM\Support\Helpers::convert_options_to_key_val( $field['options'], $field, $product );
 		$payload = array(
@@ -78,7 +78,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	public function test_legacy_matrix_rows_respect_cart_visibility( bool $hidden ): void {
 		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
-		$meta_id = $this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ), $product->get_id() );
+		$meta_id = $this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$key = $this->add_product_to_real_cart(
 			$product->get_id(),
@@ -105,7 +105,8 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$this->insert_ppom_meta(
 			array(
-				$this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ),
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ),
 				$this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ) ), array( 'unlink_order_qty' => 'on' ) ),
 			),
 			$product->get_id()
@@ -126,7 +127,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	 */
 	public function test_hidden_linked_quantities_preserve_requested_cart_quantity( bool $hidden ): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
-		$this->insert_ppom_meta( array( $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ) ) ) ), $product->get_id() );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ) ) ) ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'sizes' => array( 'Small' => '3' ) ), 'conditionally_hidden' => $hidden ? 'sizes' : '' ), 3 );
 		$this->assertNotFalse( $key );
@@ -153,7 +154,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$this->set_ppom_option( 'ppom_legacy_price', 'yes' );
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$field = $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'option_id' => 'small', 'price' => $price ) ), array( 'type' => $type, 'default_price' => '2', 'unlink_order_qty' => 'on', 'row_options' => array( array( 'option' => 'Red', 'option_id' => 'red' ) ) ) );
-		$meta_id = $this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ), $field ), $product->get_id() );
+		$meta_id = $this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ), $field ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$label = 'vqmatrix' === $type ? 'Small-Red' : 'Small';
 		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'id' => $meta_id, 'matrix' => '1-10', 'sizes' => array( $label => '3' ) ), 'conditionally_hidden' => 'matrix' ) );
@@ -184,7 +185,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	public function test_order_payload_excludes_hidden_auxiliary_field_data( bool $hidden, bool $slashed ): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$matrix = $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) );
-		$this->insert_ppom_meta( array( $matrix, array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ) ), $product->get_id() );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $matrix ), $this->revealed_by_yes( array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ) ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$ranges = \PPOM\Support\Helpers::convert_ranges_for_client( \PPOM\Support\Helpers::convert_options_to_key_val( $matrix['options'], $matrix, $product ) );
 		$row = array( 'apply' => 'matrix', 'data_name' => 'matrix', 'price' => '20' );
@@ -217,9 +218,10 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$this->insert_ppom_meta(
 			array(
-				$this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ) ),
+				$this->build_reveal_field(),
+				$this->revealed_by_yes( $this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ) ) ),
 				$this->build_select_field( 'keep', 'Keep', array( array( 'option' => 'Paid', 'price' => '7' ) ) ),
-				array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ),
+				$this->revealed_by_yes( array( 'type' => 'measure', 'title' => 'Length', 'data_name' => 'length' ) ),
 				array( 'type' => 'measure', 'title' => 'Width', 'data_name' => 'width' ),
 			),
 			$product->get_id()
@@ -331,7 +333,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	public function test_hidden_one_time_selection_is_excluded_by_both_fee_paths(): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
 		$this->insert_ppom_meta(
-			array( $this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ), array( 'onetime' => 'on' ) ) ),
+			array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_select_field( 'extra', 'Extra', array( array( 'option' => 'Paid', 'price' => '5' ) ), array( 'onetime' => 'on' ) ) ) ),
 			$product->get_id()
 		);
 		$this->initialize_woocommerce_checkout_context();
@@ -430,7 +432,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	 */
 	public function test_hidden_matrix_cannot_replace_base_during_another_submission(): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
-		$this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ), $product->get_id() );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '20' ) ) ) ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'matrix' => '1-10' ), 'conditionally_hidden' => 'matrix' ) );
 		$this->assertNotFalse( $key );
@@ -453,7 +455,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	 */
 	public function test_hidden_discount_matrix_adds_no_fee_on_reload(): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
-		$this->insert_ppom_meta( array( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '1' ) ), array( 'discount' => 'on', 'discount_type' => 'base' ) ) ), $product->get_id() );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_price_matrix_field( 'matrix', array( array( 'option' => '1-10', 'price' => '1' ) ), array( 'discount' => 'on', 'discount_type' => 'base' ) ) ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'matrix' => '1-10' ), 'conditionally_hidden' => 'matrix' ) );
 		$this->assertNotFalse( $key );
@@ -472,7 +474,7 @@ class Test_Hidden_Field_Pricing extends PPOM_Test_Case {
 	 */
 	public function test_hidden_quantities_keep_cart_checkout_and_order_quantity(): void {
 		$product = $this->create_simple_product( array( 'regular_price' => '10', 'virtual' => true ) );
-		$this->insert_ppom_meta( array( $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ), array( 'option' => 'Large', 'price' => '3' ) ) ) ), $product->get_id() );
+		$this->insert_ppom_meta( array( $this->build_reveal_field(), $this->revealed_by_yes( $this->build_quantities_field( 'sizes', 'Sizes', array( array( 'option' => 'Small', 'price' => '2' ), array( 'option' => 'Large', 'price' => '3' ) ) ) ) ), $product->get_id() );
 		$this->initialize_woocommerce_checkout_context();
 		$key = $this->add_product_to_real_cart( $product->get_id(), array( 'fields' => array( 'sizes' => array( 'Small' => '3', 'Large' => '2' ) ), 'conditionally_hidden' => 'sizes' ) );
 		$this->assertNotFalse( $key );

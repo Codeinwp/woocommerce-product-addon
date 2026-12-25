@@ -39,6 +39,20 @@
 const ppom_bulkquantity_meta = [];
 let ppom_pricematrix_discount_type = '';
 
+// Checkboxes whose field can limit how many stay selected.
+const PPOM_LIMITED_INPUTS =
+	'.ppom-image-select .pre_upload_image input[type="checkbox"],' +
+	' .ppom_upload_image_box .pre_upload_image input[type="checkbox"],' +
+	' input[type="checkbox"][data-max-selection]';
+
+/**
+ * Click position of each picked option; preselected options have none.
+ *
+ * @type {WeakMap<HTMLInputElement, number>}
+ */
+const ppom_option_click_order = new WeakMap();
+let ppom_option_click_count = 0;
+
 jQuery( function ( $ ) {
 	// Boot the product-form behaviors once WooCommerce and PPOM markup exist.
 	// Tooltip Init
@@ -86,6 +100,16 @@ jQuery( function ( $ ) {
 			$( 'form.cart' ).find( 'input[name="quantity"]' ).val( e.qty );
 			// wc_product_qty.val(e.qty);
 			ppom_update_option_prices();
+		} );
+
+	// Delegated so fields copied by a field repeater are limited too.
+	$( document )
+		.off( 'click.ppomSelectionLimit' )
+		.on( 'click.ppomSelectionLimit', PPOM_LIMITED_INPUTS, function () {
+			// Palettes reject the extra click with their own message.
+			if ( this.checked && ! this.closest( '.ppom-palettes' ) ) {
+				ppom_limit_selected_options( this );
+			}
 		} );
 
 	// move modals to body bottom
@@ -151,12 +175,104 @@ function ppom_datepicker_min_date_is_past( input_selector ) {
 }
 
 /**
+ * Get how many options can stay selected together with the given one.
+ *
+ * @param {HTMLInputElement} input
+ * @return {number} Selection limit; zero or less means unlimited.
+ */
+function ppom_get_selection_limit( input ) {
+	const { allowMultiple, maxSelection, maxSelected } = input.dataset;
+
+	// The legacy view uses radio inputs for single selection.
+	if ( input.closest( '.ppom-image-select' ) && ! allowMultiple ) {
+		return 1;
+	}
+
+	return parseInt( maxSelection ?? maxSelected ) || 0;
+}
+
+/**
+ * Get the selected options that share a limit with the given one.
+ *
+ * @param {HTMLInputElement} input
+ * @return {HTMLInputElement[]} Selected inputs in page order.
+ */
+function ppom_get_selected_options( input ) {
+	const container =
+		input.closest(
+			'.ppom-image-select, .ppom_upload_image_box, .ppom-field-wrapper'
+		) ?? document;
+
+	return Array.from(
+		container.querySelectorAll( PPOM_LIMITED_INPUTS )
+	).filter(
+		( option ) =>
+			option.checked &&
+			option.dataset.data_name === input.dataset.data_name
+	);
+}
+
+/**
+ * Uncheck the oldest selected options until the field's limit is respected.
+ *
+ * @param {HTMLInputElement} input The option that was just selected.
+ * @return {void}
+ */
+function ppom_limit_selected_options( input ) {
+	ppom_option_click_order.set( input, ++ppom_option_click_count );
+
+	const limit = ppom_get_selection_limit( input );
+	if ( limit < 1 ) {
+		return;
+	}
+
+	const clickOrder = ( option ) => ppom_option_click_order.get( option ) ?? 0;
+	const others = ppom_get_selected_options( input )
+		.filter( ( option ) => option !== input )
+		.sort( ( a, b ) => clickOrder( a ) - clickOrder( b ) );
+
+	others
+		.slice( 0, Math.max( 0, others.length + 1 - limit ) )
+		.forEach( ( option ) => {
+			option.checked = false;
+		} );
+}
+
+/**
+ * Keep only the first allowed options of every field selected without a click.
+ *
+ * @return {HTMLInputElement[]} The options that were unchecked.
+ */
+function ppom_limit_preselected_options() {
+	const unchecked = [];
+
+	document.querySelectorAll( PPOM_LIMITED_INPUTS ).forEach( ( input ) => {
+		const limit = ppom_get_selection_limit( input );
+		if ( ! input.checked || limit < 1 ) {
+			return;
+		}
+
+		ppom_get_selected_options( input )
+			.slice( limit )
+			.forEach( ( option ) => {
+				option.checked = false;
+				unchecked.push( option );
+			} );
+	} );
+
+	return unchecked;
+}
+
+/**
  * Hydrate each localized field definition with the JS behavior its type needs.
  *
  * @param {PPOMLocalizedFieldMeta[]} ppom_fields
  * @return {void}
  */
 function ppom_init_js_for_ppom_fields( ppom_fields ) {
+	// Prices and conditions may already have read the extra options.
+	jQuery( ppom_limit_preselected_options() ).trigger( 'change' );
+
 	if ( ppom_input_vars.sp_force_display_block === 'on' ) {
 		// Fixed the form button issue
 		if ( ppom_fields && ppom_fields.length > 0 ) {
@@ -316,59 +432,6 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 				) {
 					jQuery( '.ppom-zoom-' + img_id ).imageTooltip();
 				}
-
-				document
-					.querySelectorAll( '.ppom-image-select' )
-					.forEach( ( /** @type{HTMLDivElement} */ container ) => {
-						/**
-						 * @type {HTMLInputElement[]} Holds the selected images.
-						 */
-						const selectedImgs = [];
-
-						/**
-						 * @type {HTMLInputElement[]} The available images to select.
-						 */
-						const imgsInput = Array.from(
-							container.querySelectorAll(
-								'.ppom-input.pre_upload_image input'
-							)
-						);
-
-						for ( const imgInput of imgsInput ) {
-							const multiple =
-								imgInput.dataset.allowMultiple || false;
-							const maxImgSelection = parseInt(
-								imgInput.dataset?.maxSelection ?? '-1'
-							);
-
-							imgInput.addEventListener( 'click', ( e ) => {
-								if ( ! e.target.checked ) {
-									return;
-								}
-
-								if ( ! multiple ) {
-									// Uncheck other inputs.
-									imgsInput
-										.filter( ( i ) => i !== imgInput )
-										.forEach( ( i ) => {
-											i.checked = false;
-										} );
-								} else if ( 0 < maxImgSelection ) {
-									// Uncheck oldest checked image.
-									selectedImgs.push( imgInput );
-									while (
-										selectedImgs.length > maxImgSelection
-									) {
-										const oldestImgSelected =
-											selectedImgs.shift();
-										if ( oldestImgSelected ) {
-											oldestImgSelected.checked = false;
-										}
-									}
-								}
-							} );
-						}
-					} );
 
 				// Data Tooltip
 				// $(".pre_upload_image").tooltip({container: 'body'});
