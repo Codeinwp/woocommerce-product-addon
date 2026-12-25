@@ -39,13 +39,19 @@
 const ppom_bulkquantity_meta = [];
 let ppom_pricematrix_discount_type = '';
 
+// Checkboxes whose field can limit how many stay selected.
+const PPOM_LIMITED_INPUTS =
+	'.ppom-image-select .pre_upload_image input[type="checkbox"],' +
+	' .ppom_upload_image_box .pre_upload_image input[type="checkbox"],' +
+	' input[type="checkbox"][data-max-selection]';
+
 /**
- * Click position of each picked image; preselected images have none.
+ * Click position of each picked option; preselected options have none.
  *
  * @type {WeakMap<HTMLInputElement, number>}
  */
-const ppom_image_click_order = new WeakMap();
-let ppom_image_click_count = 0;
+const ppom_option_click_order = new WeakMap();
+let ppom_option_click_count = 0;
 
 jQuery( function ( $ ) {
 	// Boot the product-form behaviors once WooCommerce and PPOM markup exist.
@@ -96,19 +102,15 @@ jQuery( function ( $ ) {
 			ppom_update_option_prices();
 		} );
 
-	// Delegated so images copied by a field repeater are limited too.
+	// Delegated so fields copied by a field repeater are limited too.
 	$( document )
-		.off( 'click.ppomImages' )
-		.on(
-			'click.ppomImages',
-			'.ppom-image-select .pre_upload_image input[type="checkbox"],' +
-				' .ppom_upload_image_box .pre_upload_image input[type="checkbox"]',
-			function () {
-				if ( this.checked ) {
-					ppom_limit_selected_images( this );
-				}
+		.off( 'click.ppomSelectionLimit' )
+		.on( 'click.ppomSelectionLimit', PPOM_LIMITED_INPUTS, function () {
+			// Palettes reject the extra click with their own message.
+			if ( this.checked && ! this.closest( '.ppom-palettes' ) ) {
+				ppom_limit_selected_options( this );
 			}
-		);
+		} );
 
 	// move modals to body bottom
 	if ( $( '.ppom-modals' ).length > 0 ) {
@@ -173,17 +175,16 @@ function ppom_datepicker_min_date_is_past( input_selector ) {
 }
 
 /**
- * Get how many images can stay selected together with the given one.
+ * Get how many options can stay selected together with the given one.
  *
- * @param {HTMLInputElement} imgInput
- * @param {HTMLElement}      container
+ * @param {HTMLInputElement} input
  * @return {number} Selection limit; zero or less means unlimited.
  */
-function ppom_get_image_limit( imgInput, container ) {
-	const { allowMultiple, maxSelection, maxSelected } = imgInput.dataset;
+function ppom_get_selection_limit( input ) {
+	const { allowMultiple, maxSelection, maxSelected } = input.dataset;
 
 	// The legacy view uses radio inputs for single selection.
-	if ( container.matches( '.ppom-image-select' ) && ! allowMultiple ) {
+	if ( input.closest( '.ppom-image-select' ) && ! allowMultiple ) {
 		return 1;
 	}
 
@@ -191,36 +192,75 @@ function ppom_get_image_limit( imgInput, container ) {
 }
 
 /**
- * Uncheck the oldest selected images until the field's limit is respected.
+ * Get the selected options that share a limit with the given one.
  *
- * @param {HTMLInputElement} imgInput The image that was just selected.
+ * @param {HTMLInputElement} input
+ * @return {HTMLInputElement[]} Selected inputs in page order.
+ */
+function ppom_get_selected_options( input ) {
+	const container =
+		input.closest(
+			'.ppom-image-select, .ppom_upload_image_box, .ppom-field-wrapper'
+		) ?? document;
+
+	return Array.from(
+		container.querySelectorAll( PPOM_LIMITED_INPUTS )
+	).filter(
+		( option ) =>
+			option.checked &&
+			option.dataset.data_name === input.dataset.data_name
+	);
+}
+
+/**
+ * Uncheck the oldest selected options until the field's limit is respected.
+ *
+ * @param {HTMLInputElement} input The option that was just selected.
  * @return {void}
  */
-function ppom_limit_selected_images( imgInput ) {
-	ppom_image_click_order.set( imgInput, ++ppom_image_click_count );
+function ppom_limit_selected_options( input ) {
+	ppom_option_click_order.set( input, ++ppom_option_click_count );
 
-	const container = imgInput.closest(
-		'.ppom-image-select, .ppom_upload_image_box'
-	);
-	const limit = ppom_get_image_limit( imgInput, container );
+	const limit = ppom_get_selection_limit( input );
 	if ( limit < 1 ) {
 		return;
 	}
 
-	const clickOrder = ( input ) => ppom_image_click_order.get( input ) ?? 0;
-	const others = Array.from(
-		container.querySelectorAll(
-			'.pre_upload_image input[type="checkbox"]:checked'
-		)
-	)
-		.filter( ( input ) => input !== imgInput )
+	const clickOrder = ( option ) => ppom_option_click_order.get( option ) ?? 0;
+	const others = ppom_get_selected_options( input )
+		.filter( ( option ) => option !== input )
 		.sort( ( a, b ) => clickOrder( a ) - clickOrder( b ) );
 
 	others
 		.slice( 0, Math.max( 0, others.length + 1 - limit ) )
-		.forEach( ( input ) => {
-			input.checked = false;
+		.forEach( ( option ) => {
+			option.checked = false;
 		} );
+}
+
+/**
+ * Keep only the first allowed options of every field selected without a click.
+ *
+ * @return {HTMLInputElement[]} The options that were unchecked.
+ */
+function ppom_limit_preselected_options() {
+	const unchecked = [];
+
+	document.querySelectorAll( PPOM_LIMITED_INPUTS ).forEach( ( input ) => {
+		const limit = ppom_get_selection_limit( input );
+		if ( ! input.checked || limit < 1 ) {
+			return;
+		}
+
+		ppom_get_selected_options( input )
+			.slice( limit )
+			.forEach( ( option ) => {
+				option.checked = false;
+				unchecked.push( option );
+			} );
+	} );
+
+	return unchecked;
 }
 
 /**
@@ -230,6 +270,9 @@ function ppom_limit_selected_images( imgInput ) {
  * @return {void}
  */
 function ppom_init_js_for_ppom_fields( ppom_fields ) {
+	// Prices and conditions may already have read the extra options.
+	jQuery( ppom_limit_preselected_options() ).trigger( 'change' );
+
 	if ( ppom_input_vars.sp_force_display_block === 'on' ) {
 		// Fixed the form button issue
 		if ( ppom_fields && ppom_fields.length > 0 ) {

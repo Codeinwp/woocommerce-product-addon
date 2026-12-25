@@ -5,15 +5,65 @@ import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 
 import {
 	attachPpomGroupToProducts,
+	buildCheckboxField,
 	buildImageField,
+	buildPalettesField,
+	buildSelectField,
 	buildTextField,
 	createPpomGroup,
 	createSimpleProduct,
+	setLegacyConditionsScript,
 	setPpomSettings,
 } from '../fixtures/index.js';
 
 const PIXEL =
 	'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+/**
+ * Creates a product with the given fields and opens it.
+ *
+ * @param {import('@playwright/test').Page}                             page
+ * @param {import('@wordpress/e2e-test-utils-playwright').RequestUtils} requestUtils
+ * @param {Object[]}                                                    fields
+ * @param {Record<string, string>}                                      [query]      Extra URL parameters.
+ * @return {Promise<void>}
+ */
+async function openProduct( page, requestUtils, fields, query = {} ) {
+	const product = await createSimpleProduct( requestUtils );
+	const { ppomId } = await createPpomGroup( requestUtils, {
+		groupName: 'Selection limit',
+		fields,
+	} );
+	await attachPpomGroupToProducts( requestUtils, {
+		ppomId,
+		productIds: [ product.id ],
+	} );
+	await page.goto(
+		`/?${ new URLSearchParams( { p: String( product.id ), ...query } ) }`
+	);
+}
+
+/**
+ * Builds a multiple-selection Images field.
+ *
+ * @param {Record<string, string>} fieldArgs
+ * @param {string[]}               [titles]
+ * @return {Object} Field definition.
+ */
+function buildImages( fieldArgs, titles = [ 'A', 'B', 'C' ] ) {
+	return buildImageField( {
+		title: 'Sticker',
+		multiple_allowed: 'on',
+		...fieldArgs,
+		images: titles.map( ( title, index ) => ( {
+			title,
+			price: '',
+			link: PIXEL,
+			id: String( 9001 + index ),
+			image_id: String( 9001 + index ),
+		} ) ),
+	} );
+}
 
 /**
  * Creates a product with one multiple-selection Images field and opens it.
@@ -30,30 +80,10 @@ async function openImageProduct(
 	fieldArgs,
 	extraFields = []
 ) {
-	const product = await createSimpleProduct( requestUtils );
-	const { ppomId } = await createPpomGroup( requestUtils, {
-		groupName: `Image limit ${ fieldArgs.dataName }`,
-		fields: [
-			buildImageField( {
-				title: 'Sticker',
-				multiple_allowed: 'on',
-				...fieldArgs,
-				images: [ 'A', 'B', 'C' ].map( ( title, index ) => ( {
-					title,
-					price: '',
-					link: PIXEL,
-					id: String( 9001 + index ),
-					image_id: String( 9001 + index ),
-				} ) ),
-			} ),
-			...extraFields,
-		],
-	} );
-	await attachPpomGroupToProducts( requestUtils, {
-		ppomId,
-		productIds: [ product.id ],
-	} );
-	await page.goto( `/?p=${ product.id }` );
+	await openProduct( page, requestUtils, [
+		buildImages( fieldArgs ),
+		...extraFields,
+	] );
 
 	return ( title ) =>
 		page.locator(
@@ -71,7 +101,7 @@ async function toggle( input ) {
 	await input.evaluate( ( el ) => el.click() );
 }
 
-test.describe( 'Images field selection limit', () => {
+test.describe( 'Selection limit', () => {
 	test( 'legacy view keeps one image and updates dependent fields', async ( {
 		page,
 		requestUtils,
@@ -245,4 +275,167 @@ test.describe( 'Images field selection limit', () => {
 			} );
 		}
 	} );
+
+	for ( const [ renderer, legacyInputs ] of [
+		[ 'default', '' ],
+		[ 'legacy', 'yes' ],
+	] ) {
+		test.describe( `every field with ${ renderer } inputs rendering`, () => {
+			test.beforeEach( async ( { requestUtils } ) => {
+				await setPpomSettings( requestUtils, {
+					ppom_enable_legacy_inputs_rendering: legacyInputs,
+				} );
+			} );
+
+			test.afterEach( async ( { requestUtils } ) => {
+				await setPpomSettings( requestUtils, {
+					ppom_enable_legacy_inputs_rendering: '',
+				} );
+			} );
+
+			test( 'a Checkbox field keeps the last ticked option', async ( {
+				page,
+				requestUtils,
+			} ) => {
+				await openProduct( page, requestUtils, [
+					buildCheckboxField( {
+						title: 'Extras',
+						dataName: 'extras',
+						max_checked: '1',
+						options: [
+							{ label: 'Red', value: 'red' },
+							{ label: 'Blue', value: 'blue' },
+						],
+					} ),
+				] );
+				const option = ( value ) =>
+					page.locator(
+						`input[data-data_name="extras"][value="${ value }"]`
+					);
+
+				await toggle( option( 'Red' ) );
+				await toggle( option( 'Blue' ) );
+				await expect( option( 'Red' ) ).not.toBeChecked();
+				await expect( option( 'Blue' ) ).toBeChecked();
+			} );
+
+			test( 'extra preselected options are unticked on load', async ( {
+				page,
+				requestUtils,
+			} ) => {
+				// Image defaults hold one title; a cart edit link restores several.
+				const query = {};
+				for ( const name of [ 'images', 'legacy_images' ] ) {
+					query[ `${ name }[0][image_id]` ] = '9001';
+					query[ `${ name }[1][image_id]` ] = '9002';
+				}
+				await openProduct(
+					page,
+					requestUtils,
+					[
+						buildImages(
+							{
+								dataName: 'images',
+								max_checked: '1',
+							},
+							[ 'A', 'B' ]
+						),
+						buildImages(
+							{
+								dataName: 'legacy_images',
+								legacy_view: 'on',
+								max_checked: '1',
+							},
+							[ 'A', 'B' ]
+						),
+						buildCheckboxField( {
+							title: 'Extras',
+							dataName: 'extras',
+							max_checked: '1',
+							checked: [ 'Red', 'Blue' ],
+							options: [
+								{ label: 'Red', value: 'red' },
+								{ label: 'Blue', value: 'blue' },
+							],
+						} ),
+						buildPalettesField( {
+							title: 'Colors',
+							dataName: 'colors',
+							multiple_allowed: 'on',
+							max_selected: '1',
+							selected: '#ff0000,#0000ff',
+							options: [
+								{ option: '#ff0000', id: 'red' },
+								{ option: '#0000ff', id: 'blue' },
+							],
+						} ),
+					],
+					query
+				);
+
+				for ( const name of [
+					// The old renderer restores no image list.
+					...( legacyInputs ? [] : [ 'images', 'legacy_images' ] ),
+					'extras',
+					'colors',
+				] ) {
+					const inputs = page.locator(
+						`input[data-data_name="${ name }"]`
+					);
+					await expect( inputs ).toHaveCount( 2 );
+					await expect( inputs.first() ).toBeChecked();
+					await expect( inputs.last() ).not.toBeChecked();
+				}
+			} );
+		} );
+	}
+
+	for ( const legacyScript of [ false, true ] ) {
+		test( `defaults of a field shown again respect the limit with the ${
+			legacyScript ? 'legacy' : 'default'
+		} conditions script`, async ( { page, requestUtils } ) => {
+			await setLegacyConditionsScript( requestUtils, legacyScript );
+			await openProduct( page, requestUtils, [
+				buildSelectField( {
+					title: 'Gift',
+					dataName: 'gift',
+					options: [
+						{ label: 'No', value: 'no' },
+						{ label: 'Yes', value: 'yes' },
+					],
+				} ),
+				buildCheckboxField( {
+					title: 'Extras',
+					dataName: 'extras',
+					max_checked: '1',
+					checked: [ 'Red', 'Blue' ],
+					options: [
+						{ label: 'Red', value: 'red' },
+						{ label: 'Blue', value: 'blue' },
+					],
+					logic: 'on',
+					conditions: {
+						visibility: 'Show',
+						bound: 'All',
+						rules: [
+							{
+								elements: 'gift',
+								operators: 'is',
+								element_values: 'Yes',
+							},
+						],
+					},
+				} ),
+			] );
+			const extras = page.locator( 'input[data-data_name="extras"]' );
+			await expect( extras.first() ).not.toBeChecked();
+
+			await page
+				.locator( 'select[name="ppom[fields][gift]"]' )
+				.selectOption( 'Yes' );
+			await expect( extras.first() ).toBeChecked();
+			await expect( extras.last() ).not.toBeChecked();
+			await setLegacyConditionsScript( requestUtils, false );
+		} );
+	}
 } );

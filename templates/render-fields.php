@@ -368,6 +368,8 @@ foreach ( $ppom_fields_meta as $meta ) {
 				'taxable'    => $taxable,
 			);
 
+			$ppom_field_setting['max_checked'] = isset( $meta['max_checked'] ) ? $meta['max_checked'] : '';
+
 			$ppom_field_setting = apply_filters( 'ppom_field_setting', $ppom_field_setting, $meta, $product );
 			echo apply_filters( "ppom_field_html_{$type}", NMForm()->Input( $ppom_field_setting, $default_value ), $type, $meta );
 			break;
