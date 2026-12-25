@@ -39,6 +39,14 @@
 const ppom_bulkquantity_meta = [];
 let ppom_pricematrix_discount_type = '';
 
+/**
+ * Click position of each picked image; preselected images have none.
+ *
+ * @type {WeakMap<HTMLInputElement, number>}
+ */
+const ppom_image_click_order = new WeakMap();
+let ppom_image_click_count = 0;
+
 jQuery( function ( $ ) {
 	// Boot the product-form behaviors once WooCommerce and PPOM markup exist.
 	// Tooltip Init
@@ -87,6 +95,20 @@ jQuery( function ( $ ) {
 			// wc_product_qty.val(e.qty);
 			ppom_update_option_prices();
 		} );
+
+	// Delegated so images copied by a field repeater are limited too.
+	$( document )
+		.off( 'click.ppomImages' )
+		.on(
+			'click.ppomImages',
+			'.ppom-image-select .pre_upload_image input[type="checkbox"],' +
+				' .ppom_upload_image_box .pre_upload_image input[type="checkbox"]',
+			function () {
+				if ( this.checked ) {
+					ppom_limit_selected_images( this );
+				}
+			}
+		);
 
 	// move modals to body bottom
 	if ( $( '.ppom-modals' ).length > 0 ) {
@@ -148,6 +170,57 @@ function ppom_datepicker_min_date_is_past( input_selector ) {
 	min_date.setHours( 0, 0, 0, 0 );
 
 	return min_date < today;
+}
+
+/**
+ * Get how many images can stay selected together with the given one.
+ *
+ * @param {HTMLInputElement} imgInput
+ * @param {HTMLElement}      container
+ * @return {number} Selection limit; zero or less means unlimited.
+ */
+function ppom_get_image_limit( imgInput, container ) {
+	const { allowMultiple, maxSelection, maxSelected } = imgInput.dataset;
+
+	// The legacy view uses radio inputs for single selection.
+	if ( container.matches( '.ppom-image-select' ) && ! allowMultiple ) {
+		return 1;
+	}
+
+	return parseInt( maxSelection ?? maxSelected ) || 0;
+}
+
+/**
+ * Uncheck the oldest selected images until the field's limit is respected.
+ *
+ * @param {HTMLInputElement} imgInput The image that was just selected.
+ * @return {void}
+ */
+function ppom_limit_selected_images( imgInput ) {
+	ppom_image_click_order.set( imgInput, ++ppom_image_click_count );
+
+	const container = imgInput.closest(
+		'.ppom-image-select, .ppom_upload_image_box'
+	);
+	const limit = ppom_get_image_limit( imgInput, container );
+	if ( limit < 1 ) {
+		return;
+	}
+
+	const clickOrder = ( input ) => ppom_image_click_order.get( input ) ?? 0;
+	const others = Array.from(
+		container.querySelectorAll(
+			'.pre_upload_image input[type="checkbox"]:checked'
+		)
+	)
+		.filter( ( input ) => input !== imgInput )
+		.sort( ( a, b ) => clickOrder( a ) - clickOrder( b ) );
+
+	others
+		.slice( 0, Math.max( 0, others.length + 1 - limit ) )
+		.forEach( ( input ) => {
+			input.checked = false;
+		} );
 }
 
 /**
@@ -316,59 +389,6 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 				) {
 					jQuery( '.ppom-zoom-' + img_id ).imageTooltip();
 				}
-
-				document
-					.querySelectorAll( '.ppom-image-select' )
-					.forEach( ( /** @type{HTMLDivElement} */ container ) => {
-						/**
-						 * @type {HTMLInputElement[]} Holds the selected images.
-						 */
-						const selectedImgs = [];
-
-						/**
-						 * @type {HTMLInputElement[]} The available images to select.
-						 */
-						const imgsInput = Array.from(
-							container.querySelectorAll(
-								'.ppom-input.pre_upload_image input'
-							)
-						);
-
-						for ( const imgInput of imgsInput ) {
-							const multiple =
-								imgInput.dataset.allowMultiple || false;
-							const maxImgSelection = parseInt(
-								imgInput.dataset?.maxSelection ?? '-1'
-							);
-
-							imgInput.addEventListener( 'click', ( e ) => {
-								if ( ! e.target.checked ) {
-									return;
-								}
-
-								if ( ! multiple ) {
-									// Uncheck other inputs.
-									imgsInput
-										.filter( ( i ) => i !== imgInput )
-										.forEach( ( i ) => {
-											i.checked = false;
-										} );
-								} else if ( 0 < maxImgSelection ) {
-									// Uncheck oldest checked image.
-									selectedImgs.push( imgInput );
-									while (
-										selectedImgs.length > maxImgSelection
-									) {
-										const oldestImgSelected =
-											selectedImgs.shift();
-										if ( oldestImgSelected ) {
-											oldestImgSelected.checked = false;
-										}
-									}
-								}
-							} );
-						}
-					} );
 
 				// Data Tooltip
 				// $(".pre_upload_image").tooltip({container: 'body'});

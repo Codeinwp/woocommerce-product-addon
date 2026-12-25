@@ -526,6 +526,7 @@ foreach ( $ppom_fields_meta as $meta ) {
 				'title'                    => $title,
 				'legacy_view'              => ( isset( $meta['legacy_view'] ) ) ? $meta['legacy_view'] : '',
 				'multiple_allowed'         => $multiple_allowed,
+				'max_checked'              => isset( $meta['max_checked'] ) ? $meta['max_checked'] : '',
 				'images'                   => $images,
 				'show_popup'               => $show_popup,
 				'image_width'              => $image_width,
