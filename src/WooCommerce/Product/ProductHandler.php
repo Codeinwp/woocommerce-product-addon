@@ -541,11 +541,11 @@ final class ProductHandler {
 			return true;
 		}
 
-		return self::validate_required_payload( $product_id, $variation_id, $payload );
+		return self::validate_payload( $product_id, $variation_id, $payload );
 	}
 
 	/**
-	 * Checks the required values in the payload that will be stored on a cart line.
+	 * Checks the payload that will be stored on a cart line and reports its first error.
 	 *
 	 * @param int                  $product_id   Product being added.
 	 * @param int                  $variation_id Selected variation, or 0.
@@ -553,44 +553,61 @@ final class ProductHandler {
 	 *
 	 * @return bool
 	 */
-	private static function validate_required_payload( int $product_id, int $variation_id, array $payload ): bool {
-		$ppom    = new PPOM_Meta( $product_id );
-		$missing = self::missing_required_field( (array) $ppom->fields, $product_id, $variation_id, $payload );
-		if ( null === $missing ) {
+	private static function validate_payload( int $product_id, int $variation_id, array $payload ): bool {
+		$error = self::payload_error( $product_id, $variation_id, $payload );
+		if ( '' === $error ) {
 			return true;
 		}
 
-		Helpers::wc_add_notice( self::required_field_message( $missing ) );
+		Helpers::wc_add_notice( $error );
 		return false;
 	}
 
 	/**
-	 * Checks stored required values before checkout, including restored cart lines.
+	 * Message for the first empty required field, or else the first wrong number of selected options.
+	 *
+	 * @param int                  $product_id   Product being added.
+	 * @param int                  $variation_id Selected variation, or 0.
+	 * @param array<string, mixed> $payload      PPOM payload with a verified hidden list.
+	 *
+	 * @return string Empty when the payload is accepted.
+	 */
+	private static function payload_error( int $product_id, int $variation_id, array $payload ): string {
+		$fields  = (array) ( new PPOM_Meta( $product_id ) )->fields;
+		$missing = self::missing_required_field( $fields, $product_id, $variation_id, $payload );
+
+		return null === $missing
+			? self::selection_limit_error( $fields, $product_id, $variation_id, $payload )
+			: self::required_field_message( $missing );
+	}
+
+	/**
+	 * Checks stored values before checkout, including restored cart lines.
 	 *
 	 * @return void
 	 */
 	public static function validate_cart_items(): void {
 		foreach ( WC()->cart->get_cart() as $item ) {
-			$missing = self::missing_required_cart_field( $item );
-			if ( null !== $missing ) {
-				Helpers::wc_add_notice( self::required_field_message( $missing ) );
+			$error = self::cart_item_error( $item );
+			if ( '' !== $error ) {
+				Helpers::wc_add_notice( $error );
 			}
 		}
 	}
 
 	/**
-	 * Rejects incomplete cart lines before order builders attach them to an order.
+	 * Rejects invalid cart lines before order builders attach them to an order.
 	 *
 	 * @param \WC_Order_Item_Product $item          Order item being built.
 	 * @param string                 $cart_item_key Source cart line key.
 	 * @param array<string, mixed>    $values        Source cart or snapshot line.
 	 * @return \WC_Order_Item_Product
-	 * @throws \Exception When an applicable required field has no stored value.
+	 * @throws \Exception When a required field has no stored value or a selection limit is not respected.
 	 */
 	public static function validate_order_line_item( $item, $cart_item_key, $values ) {
-		$missing = self::missing_required_cart_field( $values );
-		if ( null !== $missing ) {
-			throw new \Exception( self::required_field_message( $missing ) );
+		$error = self::cart_item_error( $values );
+		if ( '' !== $error ) {
+			throw new \Exception( $error );
 		}
 
 		return $item;
@@ -598,18 +615,16 @@ final class ProductHandler {
 
 	/**
 	 * @param array<string, mixed> $item Source cart or snapshot line.
-	 * @return array<string, mixed>|null
+	 * @return string Empty when the line is accepted.
 	 */
-	private static function missing_required_cart_field( array $item ): ?array {
+	private static function cart_item_error( array $item ): string {
 		if ( function_exists( 'wc_pb_is_bundled_cart_item' ) && wc_pb_is_bundled_cart_item( $item ) ) {
-			return null;
+			return '';
 		}
 
-		$product_id = (int) $item['product_id'];
-		$ppom       = new PPOM_Meta( $product_id );
-		$payload    = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
+		$payload = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
 
-		return self::missing_required_field( (array) $ppom->fields, $product_id, (int) ( $item['variation_id'] ?? 0 ), $payload );
+		return self::payload_error( (int) $item['product_id'], (int) ( $item['variation_id'] ?? 0 ), $payload );
 	}
 
 	/**
@@ -631,7 +646,7 @@ final class ProductHandler {
 
 		$payload = isset( $cart_item_data['ppom'] ) && is_array( $cart_item_data['ppom'] ) ? $cart_item_data['ppom'] : array();
 
-		return self::validate_required_payload( (int) $product_id, (int) $variation_id, $payload );
+		return self::validate_payload( (int) $product_id, (int) $variation_id, $payload );
 	}
 
 	/**
