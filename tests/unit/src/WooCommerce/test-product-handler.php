@@ -365,6 +365,69 @@ class Test_Product_Handler extends PPOM_Test_Case {
 	}
 
 	/**
+	 * The Store API checks selection limits itself when browser validation replaces the classic check.
+	 *
+	 * @return void
+	 */
+	public function test_store_api_add_item_respects_selection_limits(): void {
+		$product = $this->create_simple_product();
+		$images  = array(
+			array(
+				'title'     => 'A',
+				'price'     => '',
+				'link'      => 'https://example.com/a.png',
+				'id'        => '9001',
+				'image_id'  => '9001',
+				'option_id' => 'image_1',
+			),
+			array(
+				'title'     => 'B',
+				'price'     => '',
+				'link'      => 'https://example.com/b.png',
+				'id'        => '9002',
+				'image_id'  => '9002',
+				'option_id' => 'image_2',
+			),
+		);
+		$this->insert_ppom_meta(
+			array(
+				array(
+					'type'             => 'image',
+					'title'            => 'Sticker',
+					'data_name'        => 'sticker',
+					'multiple_allowed' => 'on',
+					'max_checked'      => '1',
+					'images'           => $images,
+				),
+				$this->build_checkbox_field(
+					'extras',
+					'Extras',
+					array( array( 'option' => 'Red' ), array( 'option' => 'Blue' ) ),
+					array( 'min_checked' => '2' )
+				),
+			),
+			$product->get_id()
+		);
+		// Not registered while client-side validation is enabled.
+		remove_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product', 10 );
+
+		$posted = array_map( 'wp_json_encode', $images );
+		$extras = array( 'Red', 'Blue' );
+
+		$response = $this->store_api_add_item( $product->get_id(), wp_slash( array( 'fields' => array( 'sticker' => $posted, 'extras' => $extras ) ) ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'ppom_invalid_selection', $response->get_data()['code'] );
+		$this->assertSame( 'You can select maximum 1 options for Sticker field.', $response->get_data()['message'] );
+
+		$response = $this->store_api_add_item( $product->get_id(), array( 'fields' => array( 'extras' => array( 'Red' ) ) ) );
+		$this->assertSame( 'You must select at least 2 options for Extras field.', $response->get_data()['message'] );
+
+		$allowed = wp_slash( array( 'fields' => array( 'sticker' => array( $posted[0] ), 'extras' => $extras ) ) );
+		$this->assertSame( 201, $this->store_api_add_item( $product->get_id(), $allowed )->get_status() );
+		$this->assertSame( 201, $this->store_api_add_item( $product->get_id() )->get_status(), 'An add without PPOM values passes, as on the product form.' );
+	}
+
+	/**
 	 * Direct adds stand aside only while a Store API route is dispatched.
 	 *
 	 * @return void

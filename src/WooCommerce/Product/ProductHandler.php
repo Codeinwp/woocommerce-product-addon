@@ -56,7 +56,7 @@ final class ProductHandler {
 		if (
 			( ! isset( $field['required'] ) || 'on' !== $field['required'] ) &&
 			empty( $field['min_checked'] ) &&
-			empty( $field['max_checked'] )
+			0 === Helpers::get_max_selection( $field )
 		) {
 			return false;
 		}
@@ -313,7 +313,7 @@ final class ProductHandler {
 	}
 
 	/**
-	 * Rejects Store API adds that leave a required PPOM field empty.
+	 * Rejects Store API adds with an empty required PPOM field or a wrong number of selected options.
 	 *
 	 * Checks filtered cart data, including upload scrubbing. Missing fields count
 	 * as empty; conditional fields use the hidden list carried by that payload.
@@ -323,7 +323,7 @@ final class ProductHandler {
 	 *
 	 * @return void
 	 *
-	 * @throws RouteException When a required field is empty.
+	 * @throws RouteException When a required field is empty or a selection limit is not respected.
 	 */
 	public static function validate_store_api_add_to_cart( WC_Product $product, array $request = array() ): void {
 
@@ -341,6 +341,47 @@ final class ProductHandler {
 		if ( null !== $missing ) {
 			throw new RouteException( 'ppom_required_field', self::required_field_message( $missing ), 400 );
 		}
+
+		$limit_error = self::selection_limit_error( $ppom->fields, $product_id, $variation_id, $payload );
+		if ( '' !== $limit_error ) {
+			throw new RouteException( 'ppom_invalid_selection', $limit_error, 400 );
+		}
+	}
+
+	/**
+	 * Message for the first field with too few or too many selected options.
+	 *
+	 * @param array<array-key, mixed> $fields       Saved field definitions.
+	 * @param int                     $product_id   Product being added.
+	 * @param int                     $variation_id Selected variation, or 0.
+	 * @param array<string, mixed>    $payload      PPOM payload with a verified hidden list.
+	 *
+	 * @return string Empty when every selection is allowed.
+	 */
+	private static function selection_limit_error( array $fields, int $product_id, int $variation_id, array $payload ): string {
+
+		// Like check_validation(), an add without any PPOM value is not checked.
+		if ( empty( $payload['fields'] ) || ! is_array( $payload['fields'] ) ) {
+			return '';
+		}
+
+		foreach ( $fields as $field ) {
+			if (
+				! is_array( $field )
+				|| ! self::field_requires_add_to_cart_schema_checks( $field )
+				|| ! self::field_applies_to_selection( $field, $product_id, $variation_id )
+				|| Helpers::is_field_hidden_in_payload( sanitize_key( $field['data_name'] ), $payload )
+			) {
+				continue;
+			}
+
+			$error = Helpers::posted_field_max_min_value_validation( $payload['fields'], $field );
+			if ( '' !== $error ) {
+				return $error;
+			}
+		}
+
+		return '';
 	}
 
 	/**
