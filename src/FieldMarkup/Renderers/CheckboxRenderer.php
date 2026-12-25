@@ -29,6 +29,8 @@ final class CheckboxRenderer extends AbstractInputRenderer {
 		$onetime = $args['onetime'];
 		$taxable = $args['taxable'];
 
+		$max_checked = isset( $args['max_checked'] ) ? $args['max_checked'] : '';
+
 		$options = $this->context->getAttributeValue( 'options', $args );
 
 		$check_wrapper_class = apply_filters( 'ppom_checkbox_wrapper_class', 'form-check-inline' );
@@ -80,6 +82,7 @@ final class CheckboxRenderer extends AbstractInputRenderer {
 			$html .= 'data-taxable="' . esc_attr( $taxable ) . '" ';
 			$html .= 'data-without_tax="' . esc_attr( $without_tax ) . '" ';
 			$html .= 'data-data_name="' . esc_attr( $id ) . '" ';
+			$html .= 'data-max-selection="' . esc_attr( $max_checked ) . '" ';
 			$html .= $checked_option;
 			$html .= '> ';
 			$html .= '<span class="ppom-label-checkbox">' . $option_label . '</span>';

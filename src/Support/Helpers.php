@@ -3159,6 +3159,22 @@ final class Helpers {
 	}
 
 	/**
+	 * How many options of a field can be selected together.
+	 *
+	 * Palettes save their limit under a different key than the other fields.
+	 *
+	 * @param array<string, mixed> $field Field meta data.
+	 * @return int Limit, or 0 when the field has none.
+	 */
+	public static function get_max_selection( array $field ): int {
+		if ( 'palettes' === ( $field['type'] ?? '' ) && ! empty( $field['max_selected'] ) ) {
+			return intval( $field['max_selected'] );
+		}
+
+		return intval( $field['max_checked'] ?? 0 );
+	}
+
+	/**
 	 * Validate max and min value.
 	 *
 	 * @param array<string, mixed> $posted_fields Posted fields data.
@@ -3166,14 +3182,14 @@ final class Helpers {
 	 * @return string Validation message if validation fails, empty string otherwise.
 	 */
 	public static function posted_field_max_min_value_validation( $posted_fields, $field ) {
-		if ( empty( $field['max_checked'] ) && empty( $field['min_checked'] ) ) {
+		$max_check = self::get_max_selection( $field );
+		if ( 0 === $max_check && empty( $field['min_checked'] ) ) {
 			return '';
 		}
 
 		$data_name     = isset( $field['data_name'] ) ? sanitize_key( $field['data_name'] ) : '';
 		$title         = isset( $field['title'] ) ? sanitize_text_field( $field['title'] ) : '';
 		$min_check     = isset( $field['min_checked'] ) ? intval( $field['min_checked'] ) : 0;
-		$max_check     = isset( $field['max_checked'] ) ? intval( $field['max_checked'] ) : 0;
 		$error_message = isset( $field['error_message'] ) ? sanitize_text_field( $field['error_message'] ) : '';
 
 		if ( $min_check ) {

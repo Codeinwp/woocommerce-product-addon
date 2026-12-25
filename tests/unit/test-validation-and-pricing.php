@@ -634,4 +634,34 @@ class Test_Validation_And_Pricing extends PPOM_Test_Case {
 		$this->assertFalse( $passed );
 		$this->assertSame( 1, wc_notice_count( 'error' ) );
 	}
+
+	/**
+	 * Palettes save their maximum as `max_selected`, and an optional field is limited too.
+	 *
+	 * @return void
+	 */
+	public function test_check_validation_rejects_palettes_above_max_selected(): void {
+		$product = $this->create_simple_product();
+		$field   = array(
+			'type'             => 'palettes',
+			'title'            => 'Colors',
+			'data_name'        => 'colors',
+			'multiple_allowed' => 'on',
+			'max_selected'     => '1',
+			'options'          => array(
+				array( 'option' => '#ff0000' ),
+				array( 'option' => '#0000ff' ),
+			),
+		);
+		$this->insert_ppom_meta( array( $field ), $product->get_id() );
+
+		$two = array( 'colors' => array( '#ff0000', '#0000ff' ) );
+		$one = array( 'colors' => array( '#ff0000' ) );
+
+		$this->assertSame( 'You can select maximum 1 options for Colors field.', \PPOM\Support\Helpers::posted_field_max_min_value_validation( $two, $field ) );
+		$this->assertSame( '', \PPOM\Support\Helpers::posted_field_max_min_value_validation( $one, $field ) );
+
+		$this->assertFalse( ppom_check_validation( $product->get_id(), array( 'ppom' => array( 'fields' => $two ) ) ) );
+		$this->assertTrue( ppom_check_validation( $product->get_id(), array( 'ppom' => array( 'fields' => $one ) ) ) );
+	}
 }

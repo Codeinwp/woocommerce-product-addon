@@ -32,6 +32,8 @@ final class ImageRenderer extends AbstractInputRenderer {
 			return __( 'Images not selected', 'woocommerce-product-addon' );
 		}
 
+		$max_checked = isset( $args['max_checked'] ) ? $args['max_checked'] : '';
+
 		$input_wrapper_class = FieldChrome::inputWrapperClass( $this->context, $id, $args );
 		$html                = '<fieldset class="' . $input_wrapper_class . '">';
 		if ( $label ) {
@@ -94,6 +96,7 @@ final class ImageRenderer extends AbstractInputRenderer {
 				$html .= '<div class="input_image">';
 				if ( isset( $args['multiple_allowed'] ) && 'on' === $args['multiple_allowed'] ) {
 					$html .= '<input type="checkbox" ';
+					$html .= 'data-max-selection="' . esc_attr( $max_checked ) . '" ';
 					$html .= 'id="' . esc_attr( $option_id ) . '" ';
 					$html .= 'aria-label="' . esc_attr( $image_label ? $image_label : $image_title ) . '" ';
 					$html .= 'data-price="' . esc_attr( $image_price ) . '" ';
@@ -126,7 +129,7 @@ final class ImageRenderer extends AbstractInputRenderer {
 
 			$html .= '</div>';
 		} else {
-			$html .= '<div class="nm-boxes-outer">';
+			$html .= '<div class="nm-boxes-outer ppom-image-select">';
 
 			foreach ( $images as $image ) {
 				$image_id    = isset( $image['image_id'] ) ? $image['image_id'] : 0;
@@ -162,6 +165,8 @@ final class ImageRenderer extends AbstractInputRenderer {
 				$html .= 'title="' . esc_attr( $image_label ) . '" data-ppom-tooltip="ppom_tooltip">';
 				if ( isset( $args['multiple_allowed'] ) && 'on' === $args['multiple_allowed'] ) {
 					$html .= '<input type="checkbox" ';
+					$html .= 'data-max-selection="' . esc_attr( $max_checked ) . '" ';
+					$html .= 'data-allow-multiple="yes" ';
 					$html .= 'id="' . esc_attr( $option_id ) . '" ';
 					$html .= 'data-price="' . esc_attr( $image_price ) . '" ';
 					$html .= 'data-label="' . esc_attr( $image_title ) . '" ';

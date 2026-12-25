@@ -118,6 +118,7 @@ echo '</style>';
 							id="<?php echo esc_attr( $dom_id ); ?>"
 							class="<?php echo esc_attr( $option_classes ); ?>"
 							data-title="<?php echo esc_attr( $fm->title() ); ?>"
+							data-max-selection="<?php echo esc_attr( $fm->get_meta_value( 'max_selected' ) ); ?>"
 							data-label="<?php echo esc_attr( $color_label ); ?>"
 							data-price="<?php echo esc_attr( $option_price ); ?>"
 							data-optionid="<?php echo esc_attr( $option_id ); ?>"

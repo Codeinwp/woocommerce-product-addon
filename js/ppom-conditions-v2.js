@@ -12,6 +12,7 @@
  * @see ppom_fields_hidden_conditionally
  * @see ppom_update_option_prices in js/price/ppom-price.js
  */
+/* global ppom_limit_preselected_options */
 
 /** @type {string[]} */
 let ppom_hidden_fields = [];
@@ -880,6 +881,8 @@ function ppom_set_default_option( field_id, $scope ) {
 			}
 			break;
 	}
+
+	ppom_limit_preselected_options();
 }
 
 /**

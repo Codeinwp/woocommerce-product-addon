@@ -14,6 +14,28 @@ use PPOM\WooCommerce\Product\ProductHandler;
 class Test_Product_Handler extends PPOM_Test_Case {
 
 	/**
+	 * @var list<array{title: string, price: string, link: string, id: string, image_id: string, option_id: string}>
+	 */
+	private const STICKER_IMAGES = array(
+		array(
+			'title'     => 'A',
+			'price'     => '',
+			'link'      => 'https://example.com/a.png',
+			'id'        => '9001',
+			'image_id'  => '9001',
+			'option_id' => 'image_1',
+		),
+		array(
+			'title'     => 'B',
+			'price'     => '',
+			'link'      => 'https://example.com/b.png',
+			'id'        => '9002',
+			'image_id'  => '9002',
+			'option_id' => 'image_2',
+		),
+	);
+
+	/**
 	 * @return void
 	 */
 	public function test_field_requires_add_to_cart_schema_checks_false_without_data_name() {
@@ -362,6 +384,134 @@ class Test_Product_Handler extends PPOM_Test_Case {
 		}
 
 		$this->assertSame( 201, $this->store_api_add_item( $product->get_id(), array( 'fields' => array( 'engraving' => 'Hello' ) ) )->get_status() );
+	}
+
+	/**
+	 * The Store API checks selection limits itself when browser validation replaces the classic check.
+	 *
+	 * @return void
+	 */
+	public function test_store_api_add_item_respects_selection_limits(): void {
+		$product = $this->create_product_with_selection_limits();
+		// Not registered while client-side validation is enabled.
+		remove_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product', 10 );
+
+		$posted = $this->posted_images();
+		$extras = array( 'Red', 'Blue' );
+
+		$response = $this->store_api_add_item( $product->get_id(), wp_slash( array( 'fields' => array( 'sticker' => $posted, 'extras' => $extras ) ) ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'ppom_invalid_selection', $response->get_data()['code'] );
+		$this->assertSame( 'You can select maximum 1 options for Sticker field.', $response->get_data()['message'] );
+
+		$response = $this->store_api_add_item( $product->get_id(), array( 'fields' => array( 'extras' => array( 'Red' ) ) ) );
+		$this->assertSame( 'You must select at least 2 options for Extras field.', $response->get_data()['message'] );
+
+		$allowed = wp_slash( array( 'fields' => array( 'sticker' => array( $posted[0] ), 'extras' => $extras ) ) );
+		$this->assertSame( 201, $this->store_api_add_item( $product->get_id(), $allowed )->get_status() );
+		$this->assertSame( 201, $this->store_api_add_item( $product->get_id() )->get_status(), 'An add without PPOM values passes, as on the product form.' );
+	}
+
+	/**
+	 * An Images field with a maximum of one and an optional Checkbox field with a minimum of two.
+	 *
+	 * @return WC_Product
+	 */
+	private function create_product_with_selection_limits(): WC_Product {
+		$product = $this->create_simple_product( array( 'virtual' => true ) );
+		$this->insert_ppom_meta(
+			array(
+				array(
+					'type'             => 'image',
+					'title'            => 'Sticker',
+					'data_name'        => 'sticker',
+					'multiple_allowed' => 'on',
+					'max_checked'      => '1',
+					'images'           => self::STICKER_IMAGES,
+				),
+				$this->build_checkbox_field(
+					'extras',
+					'Extras',
+					array( array( 'option' => 'Red' ), array( 'option' => 'Blue' ) ),
+					array( 'min_checked' => '2' )
+				),
+			),
+			$product->get_id()
+		);
+
+		return $product;
+	}
+
+	/**
+	 * @return list<string> Both images as the product form posts them, without slashes.
+	 */
+	private function posted_images(): array {
+		return array_map( static fn( array $image ): string => (string) wp_json_encode( $image ), self::STICKER_IMAGES );
+	}
+
+	/**
+	 * Client-side validation leaves the classic add-to-cart check unregistered.
+	 *
+	 * @return void
+	 */
+	public function test_form_add_respects_selection_limits_with_client_validation(): void {
+		$this->set_ppom_option( 'ppom_enable_client_validation', 'yes' );
+		remove_filter( 'woocommerce_add_to_cart_validation', 'ppom_woocommerce_validate_product', 10 );
+		$product = $this->create_product_with_selection_limits();
+		$this->initialize_woocommerce_checkout_context();
+		$posted = $this->posted_images();
+		$extras = array( 'Red', 'Blue' );
+
+		$this->assertTrue( apply_filters( 'woocommerce_add_to_cart_validation', true, $product->get_id(), 1 ) );
+		$this->assertFalse( $this->add_product_to_real_cart( $product->get_id(), wp_slash( array( 'fields' => array( 'sticker' => $posted, 'extras' => $extras ) ) ) ) );
+		$this->assertTrue( wc_has_notice( 'You can select maximum 1 options for Sticker field.', 'error' ) );
+
+		wc_clear_notices();
+		$this->assertTrue( apply_filters( 'woocommerce_add_to_cart_validation', true, $product->get_id(), 1 ) );
+		$this->assertNotFalse( $this->add_product_to_real_cart( $product->get_id(), wp_slash( array( 'fields' => array( 'sticker' => array( $posted[0] ), 'extras' => $extras ) ) ) ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_order_again_respects_selection_limits(): void {
+		$product = $this->create_product_with_selection_limits();
+		$this->initialize_woocommerce_checkout_context();
+		$posted  = $this->posted_images();
+		$reorder = static fn( array $fields ): bool => apply_filters( 'woocommerce_add_to_cart_validation', true, $product->get_id(), 1, 0, array(), array( 'ppom' => array( 'fields' => $fields ) ) );
+
+		$this->assertFalse( $reorder( array( 'sticker' => $posted, 'extras' => array( 'Red', 'Blue' ) ) ) );
+		$this->assertTrue( wc_has_notice( 'You can select maximum 1 options for Sticker field.', 'error' ) );
+		$this->assertFalse( $reorder( array( 'extras' => array( 'Red' ) ) ) );
+		$this->assertTrue( wc_has_notice( 'You must select at least 2 options for Extras field.', 'error' ) );
+		$this->assertTrue( $reorder( array( 'sticker' => array( $posted[0] ), 'extras' => array( 'Red', 'Blue' ) ) ) );
+	}
+
+	/**
+	 * @return void
+	 */
+	public function test_checkout_respects_selection_limits_of_stored_lines(): void {
+		$product = $this->create_product_with_selection_limits();
+		$this->initialize_woocommerce_checkout_context();
+		$posted = $this->posted_images();
+		$key    = $this->add_product_to_real_cart( $product->get_id(), wp_slash( array( 'fields' => array( 'sticker' => array( $posted[0] ), 'extras' => array( 'Red', 'Blue' ) ) ) ) );
+		$this->assertIsString( $key );
+		$stored = WC()->cart->get_cart_item( $key );
+		unset( $stored['data'] );
+		$_POST = array();
+
+		$line = $this->restore_cart_line( $key, $stored );
+		WC()->checkout()->check_cart_items();
+		$this->assertSame( 0, wc_notice_count( 'error' ) );
+		$item = new WC_Order_Item_Product();
+		$this->assertSame( $item, apply_filters( 'woocommerce_checkout_create_order_line_item_object', $item, $key, $line ) );
+
+		$stored['ppom']['fields']['sticker'] = $posted;
+		$line                                = $this->restore_cart_line( $key, $stored );
+		WC()->checkout()->check_cart_items();
+		$this->assertTrue( wc_has_notice( 'You can select maximum 1 options for Sticker field.', 'error' ) );
+		$this->expectExceptionMessage( 'You can select maximum 1 options for Sticker field.' );
+		apply_filters( 'woocommerce_checkout_create_order_line_item_object', $item, $key, $line );
 	}
 
 	/**

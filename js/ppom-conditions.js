@@ -5,6 +5,7 @@
  * It still emits the same hidden/shown events so the rest of the frontend and
  * the hidden `conditionally_hidden` payload remain compatible with PHP.
  */
+/* global ppom_limit_preselected_options */
 'use strict';
 
 const ppom_field_matched_rules = {};
@@ -259,6 +260,8 @@ function ppom_set_default_option( field_id ) {
 			jQuery( '#' + field.data_name ).val( field.default_value );
 			break;
 	}
+
+	ppom_limit_preselected_options();
 }
 
 // Hiding or showing a field clears or restores its value, which can change the
