@@ -931,23 +931,24 @@ final class Engine {
 
 				case 'textcounter':
 					// ppom_pa($field_meta);
-					if ( ! is_array( $field_meta ) ) {
+					if ( ! is_array( $field_meta ) || ! is_scalar( $value ) ) {
 						break;
 					}
+					$text          = (string) $value;
 					$count_type    = $field_meta['count_type'] ?? 'word';
 					$enabled_space = isset( $field_meta['enabled_space'] ) ? $field_meta['enabled_space'] : false;
 
 					switch ( $count_type ) {
 						case 'character':
 							if ( $enabled_space == 'on' ) {
-								$length = preg_match_all( '/[^\.]/', $value, $matches );
+								$length = preg_match_all( '/[^\.]/', $text, $matches );
 							} else {
-								$length = preg_match_all( '/[^ \.]/', $value, $matches );
+								$length = preg_match_all( '/[^ \.]/', $text, $matches );
 							}
 							break;
 						case 'word':
 						default:
-							$length = str_word_count( $value );
+							$length = str_word_count( $text );
 
 					}
 
