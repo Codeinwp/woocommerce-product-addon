@@ -7,6 +7,11 @@ import { buildImageField, buildPalettesField } from '../fixtures/fields.js';
 import { setPpomLicenseFixture } from '../fixtures/license.js';
 import { createPpomGroup, createSimpleTextGroup } from '../fixtures/ppom.js';
 import { saveFields } from '../utils.js';
+import {
+	attachPpomGroupToProducts,
+	createSimpleProduct,
+	setPpomSettings,
+} from '../fixtures/index.js';
 
 async function visitReactModalGroup( admin, ppomId ) {
 	await admin.visitAdminPage(
@@ -85,6 +90,69 @@ async function saveFieldsAndRevisit( page, admin, ppomId ) {
 }
 
 test.describe( 'React field modal (opt-in)', () => {
+	test( 'a newly saved required field shows its default storefront message', async ( {
+		page,
+		admin,
+		browser,
+		baseURL,
+		requestUtils,
+	} ) => {
+		await setPpomSettings( requestUtils, {
+			ppom_enable_client_validation: 'yes',
+		} );
+		try {
+			const { ppomId } = await createSimpleTextGroup( requestUtils, {
+				fieldsNumber: 1,
+			} );
+			const product = await createSimpleProduct( requestUtils );
+			await attachPpomGroupToProducts( requestUtils, {
+				ppomId,
+				productIds: [ product.id ],
+			} );
+			await visitReactModalGroup( admin, ppomId );
+			await page
+				.getByRole( 'button', { name: 'Add field', exact: true } )
+				.click();
+			const dialog = page.getByRole( 'dialog' ).first();
+			await pickTextField( dialog );
+			await fillTextFieldBasics( dialog, {
+				title: 'Engraving',
+				dataName: 'engraving',
+			} );
+			await dialog.getByText( 'Required', { exact: true } ).click();
+			await dialog.getByRole( 'button', { name: 'Add Field' } ).click();
+			await expect( dialog ).toBeHidden();
+			await saveFieldsAndRevisit( page, admin, ppomId );
+
+			const guest = await browser.newPage( {
+				baseURL,
+				storageState: { cookies: [], origins: [] },
+			} );
+			try {
+				await guest.goto( `/?p=${ product.id }` );
+				const field = await guest.evaluate( () =>
+					window.ppom_input_vars.field_meta.find(
+						( item ) => item.data_name === 'engraving'
+					)
+				);
+				expect( field.required ).toBe( 'on' );
+				expect( field ).not.toHaveProperty( 'error_message' );
+				await expect(
+					guest.locator( '#ppom-error-container li' )
+				).toHaveText( [ 'Engraving is a required field' ] );
+				await expect(
+					guest.locator( '.single_add_to_cart_button' )
+				).toBeDisabled();
+			} finally {
+				await guest.close();
+			}
+		} finally {
+			await setPpomSettings( requestUtils, {
+				ppom_enable_client_validation: '',
+			} );
+		}
+	} );
+
 	test( 'picker entry opens FieldTypePicker (Add field)', async ( {
 		page,
 		admin,

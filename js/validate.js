@@ -150,7 +150,7 @@ const PPOM_Validate = {
 	},
 
 	get_message( field_meta ) {
-		return field_meta.error_message !== ''
+		return ( field_meta.error_message ?? '' ) !== ''
 			? field_meta.error_message
 			: `<b>${ field_meta.title }</b> ${ ppom_input_vars.validate_msg }`;
 	},
