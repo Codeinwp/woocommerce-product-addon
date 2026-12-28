@@ -178,10 +178,11 @@ class PPOM_Legacy_InputManager {
 			$classes[] = 'ppom-input';
 		}
 
-		if ( ( $this->input_type == 'radio' && ( $key = array_search( 'form-control', $classes ) ) !== false ) ||
-			( $this->input_type == 'checkbox' && ( $key = array_search( 'form-control', $classes ) ) !== false ) ||
-			( $this->input_type == 'fixedprice' && self::$input_meta['view_type'] === 'radio' && ( $key = array_search( 'form-control', $classes ) ) !== false )
-		) {
+		$is_radio_fixed_price = 'fixedprice' === $this->input_type
+			&& ( empty( self::$input_meta['view_type'] ) || 'radio' === self::$input_meta['view_type'] );
+		$key                  = array_search( 'form-control', $classes, true );
+
+		if ( false !== $key && ( $is_radio_fixed_price || in_array( $this->input_type, array( 'radio', 'checkbox' ), true ) ) ) {
 			unset( $classes[ $key ] );
 			$classes[] = 'ppom-check-input';
 		}

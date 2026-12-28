@@ -12,7 +12,7 @@ use PPOM\FieldMarkup\InputRendererRegistry;
 use PPOM\Support\Helpers;
 
 /**
- * Covers the divider renderers.
+ * Covers the divider renderers and the legacy Fixed Price input classes.
  */
 class Test_Missing_Select_Settings extends PPOM_Test_Case {
 
@@ -81,6 +81,40 @@ class Test_Missing_Select_Settings extends PPOM_Test_Case {
 		$html = (string) $registry->getDividerRenderer()->render( $this->divider_field( $settings ), '' );
 
 		$this->assertStringContainsString( $expected, $html );
+	}
+
+	/**
+	 * Stored Fixed Price settings and the input class they get.
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: string, 2: string}>
+	 */
+	public function fixed_price_provider(): array {
+		return array(
+			'missing type' => array( array(), 'ppom-check-input', 'form-control' ),
+			'empty type'   => array( array( 'view_type' => '' ), 'ppom-check-input', 'form-control' ),
+			'radio'        => array( array( 'view_type' => 'radio' ), 'ppom-check-input', 'form-control' ),
+			'select'       => array( array( 'view_type' => 'select' ), 'form-control', 'ppom-check-input' ),
+		);
+	}
+
+	/**
+	 * Fixed Price inputs get radio classes unless the select view is stored.
+	 *
+	 * @dataProvider fixed_price_provider
+	 *
+	 * @param array<string, string> $settings Stored Fixed Price settings.
+	 * @param string                $expected Class the input must have.
+	 * @param string                $excluded Class the input must not have.
+	 *
+	 * @return void
+	 */
+	public function test_fixed_price_classes_match_stored_or_shown_type( array $settings, string $expected, string $excluded ): void {
+		$manager = new PPOM_Legacy_InputManager( array( 'type' => 'fixedprice' ) + $settings, 'fixedprice' );
+
+		$classes = $manager->input_classes_array();
+
+		$this->assertContains( $expected, $classes );
+		$this->assertNotContains( $excluded, $classes );
 	}
 
 	/**

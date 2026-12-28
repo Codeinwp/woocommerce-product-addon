@@ -2369,6 +2369,7 @@ function fixedPriceSettings(): SettingSchema {
 					radio: __( 'Radio', 'woocommerce-product-addon' ),
 					select: __( 'Select', 'woocommerce-product-addon' ),
 				},
+				default: 'radio',
 				col_classes: HALF_WIDTH,
 			}
 		),
