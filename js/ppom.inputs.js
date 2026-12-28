@@ -452,9 +452,7 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 					showWeekNumbers: input.show_weeks == 'on' ? true : false,
 					timePicker: input.time_picker == 'on' ? true : false,
 					timePickerIncrement:
-						input.tp_increment !== ''
-							? parseInt( input.tp_increment )
-							: '',
+						parseInt( input.tp_increment, 10 ) || '',
 					timePicker24Hour: input.tp_24hours == 'on' ? true : false,
 					timePickerSeconds: input.tp_seconds == 'on' ? true : false,
 					drops: input.open_style !== '' ? input.open_style : 'down',
