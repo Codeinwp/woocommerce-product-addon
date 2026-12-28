@@ -353,6 +353,7 @@ function textCounterSettings(): SettingSchema {
 					word: __( 'Word', 'woocommerce-product-addon' ),
 					character: __( 'Character', 'woocommerce-product-addon' ),
 				},
+				default: 'word',
 				col_classes: HALF_WIDTH,
 			}
 		),
@@ -867,6 +868,7 @@ function dateSettings(): SettingSchema {
 			),
 			{
 				options: dateFormatOptions(),
+				default: 'mm/dd/yy',
 				col_classes: HALF_WIDTH,
 			}
 		),
@@ -1569,7 +1571,7 @@ function superlistSettings(): SettingSchema {
 			'select',
 			__( 'Select Superlist', 'woocommerce-product-addon' ),
 			__( 'Set superlist.', 'woocommerce-product-addon' ),
-			{ options: superlistOptions() }
+			{ options: superlistOptions(), default: 'countries' }
 		),
 		option_exclude: setting(
 			'textarea',
@@ -2224,6 +2226,7 @@ function emojisSettings(): SettingSchema {
 					text: __( 'Text', 'woocommerce-product-addon' ),
 					standalone: __( 'Dropdown', 'woocommerce-product-addon' ),
 				},
+				default: 'textarea',
 				col_classes: HALF_WIDTH,
 			}
 		),
@@ -2238,13 +2241,21 @@ function emojisSettings(): SettingSchema {
 			'select',
 			__( 'Filters Position', 'woocommerce-product-addon' ),
 			'',
-			{ options: topBottomOptions(), col_classes: HALF_WIDTH }
+			{
+				options: topBottomOptions(),
+				default: 'top',
+				col_classes: HALF_WIDTH,
+			}
 		),
 		search_position: setting(
 			'select',
 			__( 'Search Position', 'woocommerce-product-addon' ),
 			'',
-			{ options: topBottomOptions(), col_classes: HALF_WIDTH }
+			{
+				options: topBottomOptions(),
+				default: 'top',
+				col_classes: HALF_WIDTH,
+			}
 		),
 		picker_position: setting(
 			'select',
@@ -2256,6 +2267,7 @@ function emojisSettings(): SettingSchema {
 					right: __( 'Right', 'woocommerce-product-addon' ),
 					bottom: __( 'Bottom', 'woocommerce-product-addon' ),
 				},
+				default: 'top',
 				col_classes: HALF_WIDTH,
 			}
 		),
@@ -2270,6 +2282,7 @@ function emojisSettings(): SettingSchema {
 					square: __( 'Square', 'woocommerce-product-addon' ),
 					checkbox: __( 'Checkbox', 'woocommerce-product-addon' ),
 				},
+				default: 'bullet',
 				col_classes: HALF_WIDTH,
 			}
 		),
