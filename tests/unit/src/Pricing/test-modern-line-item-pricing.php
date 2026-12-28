@@ -458,4 +458,54 @@ class Test_Pricing_ModernLineItemPricing extends PPOM_Test_Case {
 
 		$this->assertEqualsWithDelta( 40.0, (float) $product->get_price(), 0.0001 );
 	}
+
+	/**
+	 * Stored count settings and the line price for "two words" at 2 per unit.
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: float}>
+	 */
+	public function text_counter_count_type_provider(): array {
+		return array(
+			'missing count type counts words' => array( array(), 14.0 ),
+			'empty count type counts words'   => array( array( 'count_type' => '' ), 14.0 ),
+			'word'                            => array( array( 'count_type' => 'word' ), 14.0 ),
+			'character'                       => array( array( 'count_type' => 'character' ), 26.0 ),
+		);
+	}
+
+	/**
+	 * A Text Counter field is charged per counted unit, per word by default.
+	 *
+	 * @dataProvider text_counter_count_type_provider
+	 *
+	 * @param array<string, string> $count_settings Stored count settings.
+	 * @param float                 $expected_price Expected line price.
+	 *
+	 * @return void
+	 */
+	public function test_text_counter_charges_per_counted_unit( array $count_settings, float $expected_price ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+
+		$this->insert_ppom_meta(
+			array(
+				array_merge(
+					array(
+						'type'        => 'textcounter',
+						'title'       => 'Engraving',
+						'data_name'   => 'engraving',
+						'status'      => 'on',
+						'count_price' => '2',
+					),
+					$count_settings
+				),
+			),
+			$product->get_id()
+		);
+
+		$item = $this->build_cart_item( $product, array( 'engraving' => 'two words' ) );
+
+		ModernLineItemPricing::apply_to_cart_item( $item, $item );
+
+		$this->assertEqualsWithDelta( $expected_price, (float) $product->get_price(), 0.0001 );
+	}
 }

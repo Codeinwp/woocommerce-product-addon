@@ -931,10 +931,10 @@ final class Engine {
 
 				case 'textcounter':
 					// ppom_pa($field_meta);
-					if ( ! is_array( $field_meta ) || ! isset( $field_meta['count_type'] ) ) {
+					if ( ! is_array( $field_meta ) ) {
 						break;
 					}
-					$count_type    = $field_meta['count_type'];
+					$count_type    = $field_meta['count_type'] ?? 'word';
 					$enabled_space = isset( $field_meta['enabled_space'] ) ? $field_meta['enabled_space'] : false;
 
 					switch ( $count_type ) {
