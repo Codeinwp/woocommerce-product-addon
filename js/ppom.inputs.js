@@ -623,7 +623,7 @@ function ppom_get_palette_setting( input ) {
 	if ( input.show_palettes === 'on' ) {
 		palettes_setting = true;
 	}
-	if ( palettes_setting && input.palettes_colors !== '' ) {
+	if ( palettes_setting && input.palettes_colors ) {
 		palettes_setting = input.palettes_colors.split( ',' );
 	}
 
