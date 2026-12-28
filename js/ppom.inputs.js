@@ -350,7 +350,9 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 					InputSelector.datepicker( {
 						changeMonth: true,
 						changeYear: true,
-						dateFormat: input.date_formats.ppom_js_stripSlashes(),
+						dateFormat: (
+							input.date_formats || 'mm/dd/yy'
+						).ppom_js_stripSlashes(),
 						yearRange: input.year_range,
 					} );
 
@@ -450,9 +452,7 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 					showWeekNumbers: input.show_weeks == 'on' ? true : false,
 					timePicker: input.time_picker == 'on' ? true : false,
 					timePickerIncrement:
-						input.tp_increment !== ''
-							? parseInt( input.tp_increment )
-							: '',
+						parseInt( input.tp_increment, 10 ) || '',
 					timePicker24Hour: input.tp_24hours == 'on' ? true : false,
 					timePickerSeconds: input.tp_seconds == 'on' ? true : false,
 					drops: input.open_style !== '' ? input.open_style : 'down',
@@ -621,7 +621,7 @@ function ppom_get_palette_setting( input ) {
 	if ( input.show_palettes === 'on' ) {
 		palettes_setting = true;
 	}
-	if ( palettes_setting && input.palettes_colors !== '' ) {
+	if ( palettes_setting && input.palettes_colors ) {
 		palettes_setting = input.palettes_colors.split( ',' );
 	}
 

@@ -73,3 +73,48 @@ test.describe( 'Date field min date', () => {
 		await expect( dateInput ).toHaveValue( '06/12/2026' );
 	} );
 } );
+
+test.describe( 'Date field without a stored format', () => {
+	test( 'opens with the default format and does not block the fields after it', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const { date_formats: _omitted, ...dateField } = buildDateField( {
+			title: 'Delivery date',
+			dataName: 'delivery_date',
+		} );
+		const product = await createSimpleProduct( requestUtils );
+		const { ppomId } = await createPpomGroup( requestUtils, {
+			groupName: 'Date Without Format Test',
+			fields: [
+				dateField,
+				buildDateField( {
+					title: 'Return date',
+					dataName: 'return_date',
+					dateFormats: 'yy-mm-dd',
+				} ),
+			],
+		} );
+		await attachPpomGroupToProducts( requestUtils, {
+			ppomId,
+			productIds: [ product.id ],
+		} );
+		await page.clock.setFixedTime( new Date( '2026-06-10T12:00:00' ) );
+		await page.goto( `/?p=${ product.id }` );
+
+		const calendar = page.locator( '#ui-datepicker-div' );
+		for ( const [ dataName, value ] of [
+			[ 'delivery_date', '06/12/2026' ],
+			[ 'return_date', '2026-06-12' ],
+		] ) {
+			const input = page.locator(
+				`input[name="ppom[fields][${ dataName }]"]`
+			);
+			await input.click();
+			await calendar
+				.getByRole( 'link', { name: '12', exact: true } )
+				.click();
+			await expect( input ).toHaveValue( value );
+		}
+	} );
+} );

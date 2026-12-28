@@ -1418,7 +1418,7 @@ final class Helpers {
 
 				// Price matrix discount
 				$discount      = isset( $meta['discount'] ) && $meta['discount'] == 'on' ? true : false;
-				$discount_type = isset( $meta['discount_type'] ) ? $meta['discount_type'] : 'base';
+				$discount_type = ! empty( $meta['discount_type'] ) ? $meta['discount_type'] : 'both';
 
 				// $show_option_price = apply_filters('ppom_show_option_price', $show_price, $meta);
 				/*

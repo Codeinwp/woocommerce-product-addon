@@ -14,8 +14,10 @@ export {
 } from './ppom.js';
 export {
 	buildCheckboxField,
+	buildColorField,
 	buildCropperField,
 	buildDateField,
+	buildDividerField,
 	buildFileField,
 	buildHtmlField,
 	buildImageField,

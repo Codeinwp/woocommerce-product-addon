@@ -458,4 +458,58 @@ class Test_Pricing_ModernLineItemPricing extends PPOM_Test_Case {
 
 		$this->assertEqualsWithDelta( 40.0, (float) $product->get_price(), 0.0001 );
 	}
+
+	/**
+	 * Stored count settings, the line price at 2 per unit, and the posted value.
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: float, 2: string|list<string>}>
+	 */
+	public function text_counter_count_type_provider(): array {
+		return array(
+			'missing count type counts words' => array( array(), 14.0, 'two words' ),
+			'empty count type counts words'   => array( array( 'count_type' => '' ), 14.0, 'two words' ),
+			'word'                            => array( array( 'count_type' => 'word' ), 14.0, 'two words' ),
+			'character'                       => array( array( 'count_type' => 'character' ), 26.0, 'two words' ),
+			'list value, missing count type'  => array( array(), 10.0, array( 'two words' ) ),
+			'list value, word'                => array( array( 'count_type' => 'word' ), 10.0, array( 'two words' ) ),
+			'list value, character'           => array( array( 'count_type' => 'character' ), 10.0, array( 'two words' ) ),
+		);
+	}
+
+	/**
+	 * A Text Counter field is charged per counted unit, per word by default. A list value is not charged.
+	 *
+	 * @dataProvider text_counter_count_type_provider
+	 *
+	 * @param array<string, string> $count_settings Stored count settings.
+	 * @param float                 $expected_price Expected line price.
+	 * @param string|list<string>   $value          Posted field value.
+	 *
+	 * @return void
+	 */
+	public function test_text_counter_charges_per_counted_unit( array $count_settings, float $expected_price, $value ): void {
+		$product = $this->create_simple_product( array( 'regular_price' => '10' ) );
+
+		$this->insert_ppom_meta(
+			array(
+				array_merge(
+					array(
+						'type'        => 'textcounter',
+						'title'       => 'Engraving',
+						'data_name'   => 'engraving',
+						'status'      => 'on',
+						'count_price' => '2',
+					),
+					$count_settings
+				),
+			),
+			$product->get_id()
+		);
+
+		$item = $this->build_cart_item( $product, array( 'engraving' => $value ) );
+
+		ModernLineItemPricing::apply_to_cart_item( $item, $item );
+
+		$this->assertEqualsWithDelta( $expected_price, (float) $product->get_price(), 0.0001 );
+	}
 }
