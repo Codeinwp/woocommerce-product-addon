@@ -350,7 +350,9 @@ function ppom_init_js_for_ppom_fields( ppom_fields ) {
 					InputSelector.datepicker( {
 						changeMonth: true,
 						changeYear: true,
-						dateFormat: input.date_formats.ppom_js_stripSlashes(),
+						dateFormat: (
+							input.date_formats || 'mm/dd/yy'
+						).ppom_js_stripSlashes(),
 						yearRange: input.year_range,
 					} );
 
