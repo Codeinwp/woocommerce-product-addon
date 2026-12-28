@@ -1121,6 +1121,7 @@ function dividerSettings(): SettingSchema {
 			),
 			{
 				options: dividerStyleOptions(),
+				default: 'style1',
 				col_classes: HALF_WIDTH,
 			}
 		),
@@ -1130,6 +1131,7 @@ function dividerSettings(): SettingSchema {
 			__( 'It will only apply on style 1.', 'woocommerce-product-addon' ),
 			{
 				options: dividerBorderOptions(),
+				default: 'solid',
 				col_classes: HALF_WIDTH,
 			}
 		),

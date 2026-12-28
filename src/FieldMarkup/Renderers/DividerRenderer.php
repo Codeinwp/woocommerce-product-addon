@@ -24,8 +24,8 @@ final class DividerRenderer extends AbstractInputRenderer {
 		$id    = $this->context->getAttributeValue( 'id', $args );
 		$label = $this->context->getAttributeValue( 'label', $args );
 
-		$divider_styles = isset( $args['divider_styles'] ) ? (string) $args['divider_styles'] : '';
-		$style1_border  = isset( $args['style1_border'] ) ? (string) $args['style1_border'] : '';
+		$divider_styles = ! empty( $args['divider_styles'] ) ? (string) $args['divider_styles'] : 'style1';
+		$style1_border  = ! empty( $args['style1_border'] ) ? (string) $args['style1_border'] : 'solid';
 		$divider_height = isset( $args['divider_height'] ) ? (string) $args['divider_height'] : '';
 		$divider_color  = isset( $args['divider_color'] ) ? (string) $args['divider_color'] : '#808080';
 		$txtsize        = isset( $args['divider_txtsize'] ) ? (string) $args['divider_txtsize'] : '14px';
