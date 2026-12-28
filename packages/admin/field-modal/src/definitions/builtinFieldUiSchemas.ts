@@ -2691,6 +2691,7 @@ function priceMatrixSettings(): SettingSchema {
 					both: __( 'Base & Option', 'woocommerce-product-addon' ),
 					base: __( 'Only Base', 'woocommerce-product-addon' ),
 				},
+				default: 'both',
 				col_classes: HALF_WIDTH,
 			}
 		),

@@ -363,6 +363,53 @@ class Test_Validation_And_Pricing extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Stored discount targets and the 10% discount on base 100, addons 20 and fees 10.
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: float}>
+	 */
+	public function discount_type_provider(): array {
+		return array(
+			'missing' => array( array(), 13.0 ),
+			'empty'   => array( array( 'discount_type' => '' ), 13.0 ),
+			'both'    => array( array( 'discount_type' => 'both' ), 13.0 ),
+			'base'    => array( array( 'discount_type' => 'base' ), 10.0 ),
+		);
+	}
+
+	/**
+	 * A matrix without a stored discount target discounts base and addons, as its settings show.
+	 *
+	 * @dataProvider discount_type_provider
+	 *
+	 * @param array<string, string> $settings          Stored discount target.
+	 * @param float                 $expected_discount Expected discount.
+	 *
+	 * @return void
+	 */
+	public function testParsePriceMatrixDiscountsStoredOrShownTarget( array $settings, float $expected_discount ): void {
+		$parsed = ppom_parse_price_matrix(
+			$this->build_price_matrix_field(
+				'price_matrix',
+				array(
+					array(
+						'option' => '2-4',
+						'price'  => '10%',
+						'id'     => 'discount_range',
+					),
+				),
+				array( 'discount' => 'on' ) + $settings
+			),
+			$this->create_simple_product( array( 'regular_price' => '100' ) ),
+			3,
+			100,
+			20,
+			10
+		);
+
+		$this->assertSame( $expected_discount, (float) $parsed['matrix_discount'] );
+	}
+
+	/**
 	 * Ensure fixed matrix totals are normalized per quantity.
 	 *
 	 * @return void
