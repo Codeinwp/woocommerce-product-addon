@@ -3,7 +3,7 @@ Contributors: themeisle
 Tags: product addons, extra product options, woocommerce product options, custom fields, variable products
 Requires at least: 6.2
 Tested up to: 7.2
-Stable tag: 34.0.17
+Stable tag: 34.0.18
 License: GPLv2
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Requires PHP: 7.2
@@ -263,9 +263,13 @@ Please follow the reporting protocols outlined on our [Security Page](https://th
 
 == Changelog ==
 
-##### [Version 34.0.17](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.16...v34.0.17) (2026-12-17)
+##### [Version 34.0.18](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.17...v34.0.18) (2026-12-31)
 
 - Enhanced security
+- Fixed caching of PPOM field groups per request
+- Fixed image, checkbox, and palette fields allowing more selections than their configured limits.
+- Fixed required fields showing undefined instead of the default validation message
+- Fixed new fields not saving dropdown options that were left untouched
 
 
 
