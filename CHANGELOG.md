@@ -1,3 +1,11 @@
+##### [Version 34.0.18](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.17...v34.0.18) (2026-12-31)
+
+- Enhanced security
+- Fixed caching of PPOM field groups per request
+- Fixed image, checkbox, and palette fields allowing more selections than their configured limits.
+- Fixed required fields showing undefined instead of the default validation message
+- Fixed new fields not saving dropdown options that were left untouched
+
 ##### [Version 34.0.17](https://github.com/Codeinwp/woocommerce-product-addon/compare/v34.0.16...v34.0.17) (2026-12-17)
 
 - Enhanced security
