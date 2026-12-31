@@ -563,7 +563,7 @@ final class Callbacks {
 		// ppom_pa($ppom_conditional_fields);
 
 
-		wp_enqueue_script( 'ppom-inputs', PPOM_URL . '/js/ppom.inputs.js', $ppom_core_scripts, PPOM_DB_VERSION, true );
+		wp_enqueue_script( 'ppom-inputs', PPOM_URL . '/js/ppom.inputs.js', $ppom_core_scripts, PPOM_VERSION, true );
 		/*
 		$ppom_input_vars = array('ajaxurl' => admin_url( 'admin-ajax.php', (is_ssl() ? 'https' : 'http') ),
 							'ppom_inputs'       => $ppom_meta_fields,

@@ -12,6 +12,7 @@
  * @see ppom_fields_hidden_conditionally
  * @see ppom_update_option_prices in js/price/ppom-price.js
  */
+/* global ppom_limit_preselected_options */
 
 /** @type {string[]} */
 let ppom_hidden_fields = [];
@@ -125,7 +126,9 @@ jQuery( function ( $ ) {
 
 	$( '.ppom-wrapper' ).on(
 		'change',
-		'select, input:radio, input:checkbox, input[type="date"]',
+		// Spinners, pasting and date pickers change a value without a keyup.
+		'select, input:radio, input:checkbox, input:text,' +
+			' input[type="number"], input[type="email"], input[type="date"]',
 		function ( _e ) {
 			trigger_check_conditions( this );
 		}
@@ -878,6 +881,8 @@ function ppom_set_default_option( field_id, $scope ) {
 			}
 			break;
 	}
+
+	ppom_limit_preselected_options();
 }
 
 /**

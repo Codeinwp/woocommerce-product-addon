@@ -13,6 +13,7 @@
 
 namespace PPOM\Pricing;
 
+use PPOM\Conditions\FieldVisibility;
 use PPOM\Support\Helpers;
 
 /**
@@ -930,23 +931,24 @@ final class Engine {
 
 				case 'textcounter':
 					// ppom_pa($field_meta);
-					if ( ! is_array( $field_meta ) || ! isset( $field_meta['count_type'] ) ) {
+					if ( ! is_array( $field_meta ) || ! is_scalar( $value ) ) {
 						break;
 					}
-					$count_type    = $field_meta['count_type'];
+					$text          = (string) $value;
+					$count_type    = $field_meta['count_type'] ?? 'word';
 					$enabled_space = isset( $field_meta['enabled_space'] ) ? $field_meta['enabled_space'] : false;
 
 					switch ( $count_type ) {
 						case 'character':
 							if ( $enabled_space == 'on' ) {
-								$length = preg_match_all( '/[^\.]/', $value, $matches );
+								$length = preg_match_all( '/[^\.]/', $text, $matches );
 							} else {
-								$length = preg_match_all( '/[^ \.]/', $value, $matches );
+								$length = preg_match_all( '/[^ \.]/', $text, $matches );
 							}
 							break;
 						case 'word':
 						default:
-							$length = str_word_count( $value );
+							$length = str_word_count( $text );
 
 					}
 
@@ -1443,14 +1445,15 @@ final class Engine {
 
 		if ( count( $pricematrix_fields ) > 0 ) {
 
+			if ( null !== $ppom ) {
+				$pricematrix_fields = FieldVisibility::shown_matrices( $pricematrix_fields, $ppom, $product ? (int) Helpers::get_product_id( $product ) : 0 );
+			}
+
 			foreach ( $pricematrix_fields as $pm ) {
 
 				$pm_dataname = isset( $pm['data_name'] ) ? $pm['data_name'] : '';
 
-				$is_hidden = null === $ppom
-					? Helpers::is_field_hidden_by_condition( $pm_dataname )
-					: Helpers::is_field_hidden_in_payload( (string) $pm_dataname, $ppom );
-				if ( $is_hidden ) {
+				if ( null === $ppom && Helpers::is_field_hidden_by_condition( $pm_dataname ) ) {
 					continue;
 				}
 
@@ -1703,15 +1706,8 @@ final class Engine {
 		$pricematrix_field = Helpers::has_field_by_type( $product_id, 'pricematrix' );
 
 		if ( $pricematrix_field ) {
-			foreach ( $pricematrix_field as $pm ) {
-				$pm_dataname = isset( $pm['data_name'] ) ? $pm['data_name'] : '';
-				if ( Helpers::is_field_hidden_in_payload( (string) $pm_dataname, (array) ( $cart_item['ppom'] ?? array() ) ) ) {
-					continue;
-				}
-
-				$matrix_found = $pm;
-				break;
-			}
+			$shown        = FieldVisibility::shown_matrices( $pricematrix_field, (array) ( $cart_item['ppom'] ?? array() ), (int) $product_id );
+			$matrix_found = $shown[0] ?? array();
 		}
 
 		return apply_filters( 'ppom_price_marix_found', $matrix_found, $cart_item );

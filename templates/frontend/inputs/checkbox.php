@@ -144,6 +144,7 @@ $is_tooltip_enabled  = isset( $field_meta['desc_tooltip'] ) && 'on' === $field_m
 						data-taxable="<?php echo esc_attr( $taxable ); ?>"
 						data-without_tax="<?php echo esc_attr( $without_tax ); ?>"
 						data-data_name="<?php echo esc_attr( $fm->data_name() ); ?>"
+						data-max-selection="<?php echo esc_attr( $fm->get_meta_value( 'max_checked' ) ); ?>"
 						value="<?php echo esc_attr( $key ); ?>"
 						<?php echo $checked_option; ?>
 				>

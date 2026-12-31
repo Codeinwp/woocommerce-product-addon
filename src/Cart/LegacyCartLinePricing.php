@@ -75,7 +75,7 @@ final class LegacyCartLinePricing {
 
 
 		// Check if price is set by matrix
-		$matrix_found = ppom_get_price_matrix_chunk( $wc_product, $option_prices, $ppom_item_order_qty );
+		$matrix_found = ppom_get_price_matrix_chunk( $wc_product, $option_prices, $ppom_item_order_qty, $values['ppom'] );
 		// ppom_pa($matrix_found);
 
 		// Calculating option prices

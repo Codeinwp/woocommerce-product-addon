@@ -16,8 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 $fm = new PPOM_InputManager( $field_meta, 'divider' );
 
-$divider_styles = $fm->get_meta_value( 'divider_styles' );
-$style1_border  = $fm->get_meta_value( 'style1_border' );
+$divider_styles = $fm->get_meta_value( 'divider_styles', 'style1' );
+$style1_border  = $fm->get_meta_value( 'style1_border', 'solid' );
 $divider_height = $fm->get_meta_value( 'divider_height' );
 $divider_color  = $fm->get_meta_value( 'divider_color', '#808080' );
 $txtsize        = $fm->get_meta_value( 'divider_txtsize', '14px' );

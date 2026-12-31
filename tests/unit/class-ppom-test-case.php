@@ -521,6 +521,42 @@ abstract class PPOM_Test_Case extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Select field that reveals the fields built with revealed_by_yes().
+	 *
+	 * @return array<string, mixed>
+	 */
+	protected function build_reveal_field(): array {
+		return $this->build_select_field( 'reveal', 'Reveal', array( array( 'option' => 'No' ), array( 'option' => 'Yes' ) ) );
+	}
+
+	/**
+	 * Hides a field until the reveal field is set to Yes.
+	 *
+	 * @param array<string, mixed> $field Field definition.
+	 *
+	 * @return array<string, mixed>
+	 */
+	protected function revealed_by_yes( array $field ): array {
+		return array_merge(
+			$field,
+			array(
+				'logic'      => 'on',
+				'conditions' => array(
+					'visibility' => 'Show',
+					'bound'      => 'All',
+					'rules'      => array(
+						array(
+							'elements'       => 'reveal',
+							'operators'      => 'is',
+							'element_values' => 'Yes',
+						),
+					),
+				),
+			)
+		);
+	}
+
+	/**
 	 * Build a basic select field definition.
 	 *
 	 * @param string $data_name Field data name.

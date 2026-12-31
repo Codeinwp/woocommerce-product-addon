@@ -16,6 +16,7 @@ use PPOM_Meta;
 use WC_Product;
 use WP_Post;
 use WP_REST_Request;
+use PPOM\Conditions\FieldVisibility;
 use PPOM\Files\Handler;
 use PPOM\Hooks\Callbacks;
 use PPOM\Support\Helpers;
@@ -55,7 +56,7 @@ final class ProductHandler {
 		if (
 			( ! isset( $field['required'] ) || 'on' !== $field['required'] ) &&
 			empty( $field['min_checked'] ) &&
-			empty( $field['max_checked'] )
+			0 === Helpers::get_max_selection( $field )
 		) {
 			return false;
 		}
@@ -312,7 +313,7 @@ final class ProductHandler {
 	}
 
 	/**
-	 * Rejects Store API adds that leave a required PPOM field empty.
+	 * Rejects Store API adds with an empty required PPOM field or a wrong number of selected options.
 	 *
 	 * Checks filtered cart data, including upload scrubbing. Missing fields count
 	 * as empty; conditional fields use the hidden list carried by that payload.
@@ -322,7 +323,7 @@ final class ProductHandler {
 	 *
 	 * @return void
 	 *
-	 * @throws RouteException When a required field is empty.
+	 * @throws RouteException When a required field is empty or a selection limit is not respected.
 	 */
 	public static function validate_store_api_add_to_cart( WC_Product $product, array $request = array() ): void {
 
@@ -335,11 +336,52 @@ final class ProductHandler {
 
 		$payload = isset( $request['cart_item_data'] )
 			? (array) ( $request['cart_item_data']['ppom'] ?? array() )
-			: (array) wp_unslash( $_POST['ppom'] ?? array() );
+			: self::posted_payload( $product_id, $variation_id );
 		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id, $payload );
 		if ( null !== $missing ) {
 			throw new RouteException( 'ppom_required_field', self::required_field_message( $missing ), 400 );
 		}
+
+		$limit_error = self::selection_limit_error( $ppom->fields, $product_id, $variation_id, $payload );
+		if ( '' !== $limit_error ) {
+			throw new RouteException( 'ppom_invalid_selection', $limit_error, 400 );
+		}
+	}
+
+	/**
+	 * Message for the first field with too few or too many selected options.
+	 *
+	 * @param array<array-key, mixed> $fields       Saved field definitions.
+	 * @param int                     $product_id   Product being added.
+	 * @param int                     $variation_id Selected variation, or 0.
+	 * @param array<string, mixed>    $payload      PPOM payload with a verified hidden list.
+	 *
+	 * @return string Empty when every selection is allowed.
+	 */
+	private static function selection_limit_error( array $fields, int $product_id, int $variation_id, array $payload ): string {
+
+		// Like check_validation(), an add without any PPOM value is not checked.
+		if ( empty( $payload['fields'] ) || ! is_array( $payload['fields'] ) ) {
+			return '';
+		}
+
+		foreach ( $fields as $field ) {
+			if (
+				! is_array( $field )
+				|| ! self::field_requires_add_to_cart_schema_checks( $field )
+				|| ! self::field_applies_to_selection( $field, $product_id, $variation_id )
+				|| Helpers::is_field_hidden_in_payload( sanitize_key( $field['data_name'] ), $payload )
+			) {
+				continue;
+			}
+
+			$error = Helpers::posted_field_max_min_value_validation( $payload['fields'], $field );
+			if ( '' !== $error ) {
+				return $error;
+			}
+		}
+
+		return '';
 	}
 
 	/**
@@ -375,7 +417,7 @@ final class ProductHandler {
 		}
 
 		// check_validation() passes a payload with no fields, so required values are checked first.
-		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id, (array) wp_unslash( $_POST['ppom'] ?? array() ) );
+		$missing = self::missing_required_field( $ppom->fields, $product_id, $variation_id, self::posted_payload( $product_id, $variation_id ) );
 		if ( null !== $missing ) {
 			Helpers::wc_add_notice( self::required_field_message( $missing ) );
 			return false;
@@ -393,6 +435,20 @@ final class ProductHandler {
 		}
 
 		return (bool) $passed;
+	}
+
+	/**
+	 * Posted PPOM payload, with only the hidden fields the saved conditions allow.
+	 *
+	 * @param int $product_id   Product being added.
+	 * @param int $variation_id Selected variation, or 0.
+	 *
+	 * @return array<string, mixed> Unslashed payload.
+	 */
+	public static function posted_payload( int $product_id, int $variation_id ): array {
+		$posted = isset( $_POST['ppom'] ) && is_array( $_POST['ppom'] ) ? $_POST['ppom'] : array();
+
+		return wp_unslash( FieldVisibility::verify_payload( $posted, $product_id, $variation_id ) );
 	}
 
 	/**
@@ -485,11 +541,11 @@ final class ProductHandler {
 			return true;
 		}
 
-		return self::validate_required_payload( $product_id, $variation_id, $payload );
+		return self::validate_payload( $product_id, $variation_id, $payload );
 	}
 
 	/**
-	 * Checks the required values in the payload that will be stored on a cart line.
+	 * Checks the payload that will be stored on a cart line and reports its first error.
 	 *
 	 * @param int                  $product_id   Product being added.
 	 * @param int                  $variation_id Selected variation, or 0.
@@ -497,44 +553,61 @@ final class ProductHandler {
 	 *
 	 * @return bool
 	 */
-	private static function validate_required_payload( int $product_id, int $variation_id, array $payload ): bool {
-		$ppom    = new PPOM_Meta( $product_id );
-		$missing = self::missing_required_field( (array) $ppom->fields, $product_id, $variation_id, $payload );
-		if ( null === $missing ) {
+	private static function validate_payload( int $product_id, int $variation_id, array $payload ): bool {
+		$error = self::payload_error( $product_id, $variation_id, $payload );
+		if ( '' === $error ) {
 			return true;
 		}
 
-		Helpers::wc_add_notice( self::required_field_message( $missing ) );
+		Helpers::wc_add_notice( $error );
 		return false;
 	}
 
 	/**
-	 * Checks stored required values before checkout, including restored cart lines.
+	 * Message for the first empty required field, or else the first wrong number of selected options.
+	 *
+	 * @param int                  $product_id   Product being added.
+	 * @param int                  $variation_id Selected variation, or 0.
+	 * @param array<string, mixed> $payload      PPOM payload with a verified hidden list.
+	 *
+	 * @return string Empty when the payload is accepted.
+	 */
+	private static function payload_error( int $product_id, int $variation_id, array $payload ): string {
+		$fields  = (array) ( new PPOM_Meta( $product_id ) )->fields;
+		$missing = self::missing_required_field( $fields, $product_id, $variation_id, $payload );
+
+		return null === $missing
+			? self::selection_limit_error( $fields, $product_id, $variation_id, $payload )
+			: self::required_field_message( $missing );
+	}
+
+	/**
+	 * Checks stored values before checkout, including restored cart lines.
 	 *
 	 * @return void
 	 */
 	public static function validate_cart_items(): void {
 		foreach ( WC()->cart->get_cart() as $item ) {
-			$missing = self::missing_required_cart_field( $item );
-			if ( null !== $missing ) {
-				Helpers::wc_add_notice( self::required_field_message( $missing ) );
+			$error = self::cart_item_error( $item );
+			if ( '' !== $error ) {
+				Helpers::wc_add_notice( $error );
 			}
 		}
 	}
 
 	/**
-	 * Rejects incomplete cart lines before order builders attach them to an order.
+	 * Rejects invalid cart lines before order builders attach them to an order.
 	 *
 	 * @param \WC_Order_Item_Product $item          Order item being built.
 	 * @param string                 $cart_item_key Source cart line key.
 	 * @param array<string, mixed>    $values        Source cart or snapshot line.
 	 * @return \WC_Order_Item_Product
-	 * @throws \Exception When an applicable required field has no stored value.
+	 * @throws \Exception When a required field has no stored value or a selection limit is not respected.
 	 */
 	public static function validate_order_line_item( $item, $cart_item_key, $values ) {
-		$missing = self::missing_required_cart_field( $values );
-		if ( null !== $missing ) {
-			throw new \Exception( self::required_field_message( $missing ) );
+		$error = self::cart_item_error( $values );
+		if ( '' !== $error ) {
+			throw new \Exception( $error );
 		}
 
 		return $item;
@@ -542,18 +615,16 @@ final class ProductHandler {
 
 	/**
 	 * @param array<string, mixed> $item Source cart or snapshot line.
-	 * @return array<string, mixed>|null
+	 * @return string Empty when the line is accepted.
 	 */
-	private static function missing_required_cart_field( array $item ): ?array {
+	private static function cart_item_error( array $item ): string {
 		if ( function_exists( 'wc_pb_is_bundled_cart_item' ) && wc_pb_is_bundled_cart_item( $item ) ) {
-			return null;
+			return '';
 		}
 
-		$product_id = (int) $item['product_id'];
-		$ppom       = new PPOM_Meta( $product_id );
-		$payload    = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
+		$payload = isset( $item['ppom'] ) && is_array( $item['ppom'] ) ? $item['ppom'] : array();
 
-		return self::missing_required_field( (array) $ppom->fields, $product_id, (int) ( $item['variation_id'] ?? 0 ), $payload );
+		return self::payload_error( (int) $item['product_id'], (int) ( $item['variation_id'] ?? 0 ), $payload );
 	}
 
 	/**
@@ -575,25 +646,30 @@ final class ProductHandler {
 
 		$payload = isset( $cart_item_data['ppom'] ) && is_array( $cart_item_data['ppom'] ) ? $cart_item_data['ppom'] : array();
 
-		return self::validate_required_payload( (int) $product_id, (int) $variation_id, $payload );
+		return self::validate_payload( (int) $product_id, (int) $variation_id, $payload );
 	}
 
 	/**
 	 * The first applicable required field without a value in the given payload.
 	 *
-	 * Absent `ppom[fields]` counts as empty. The payload's hidden list is honoured
-	 * only for fields with conditions; conditions are evaluated in the browser.
+	 * Absent `ppom[fields]` counts as empty, and so does a value submitted for a
+	 * hidden field, because hidden values are neither priced nor stored on the order.
 	 *
 	 * @param array<array-key, mixed> $fields       Saved field definitions.
 	 * @param int                     $product_id   Product being added.
 	 * @param int                     $variation_id Selected variation, or 0.
-	 * @param array<string, mixed>    $payload      PPOM payload.
+	 * @param array<string, mixed>    $payload      PPOM payload with a verified hidden list.
 	 *
 	 * @return array<string, mixed>|null
 	 */
 	private static function missing_required_field( array $fields, int $product_id, int $variation_id, array $payload ): ?array {
 
 		$posted = isset( $payload['fields'] ) && is_array( $payload['fields'] ) ? $payload['fields'] : array();
+		foreach ( array_keys( $posted ) as $data_name ) {
+			if ( Helpers::is_field_hidden_in_payload( (string) $data_name, $payload ) ) {
+				unset( $posted[ $data_name ] );
+			}
+		}
 
 		foreach ( $fields as $field ) {
 			if ( self::is_required_field_missing( $field, $posted, $product_id, $variation_id, $payload ) ) {
@@ -722,6 +798,8 @@ final class ProductHandler {
 			return $passed;
 		}
 
+		$payload = FieldVisibility::verify_payload( $post_data['ppom'], (int) $product_id, $variation_id );
+
 		foreach ( $ppom->fields as $field ) {
 
 			// ppom_pa($field);
@@ -738,9 +816,7 @@ final class ProductHandler {
 
 			$data_name = sanitize_key( $field['data_name'] );
 
-			// var_dump($data_name, Helpers::is_field_hidden_by_condition($data_name));
-			// Check if field is required by hidden by condition
-			if ( Helpers::is_field_hidden_by_condition( $data_name ) ) {
+			if ( Helpers::is_field_hidden_in_payload( $data_name, $payload ) ) {
 				continue;
 			}
 
@@ -789,11 +865,12 @@ final class ProductHandler {
 			return true;
 		}
 
+		$posted = FieldVisibility::verify_payload( $posted, $product_id, $variation_id );
 		$owned  = Handler::retain_owned_uploads( $posted, $product_id, CartHandler::replaced_item_verified_files() );
 		$passed = true;
 
 		foreach ( $ppom->fields as $field ) {
-			if ( ! self::is_required_upload_in_play( $field, $product_id, $variation_id ) ) {
+			if ( ! self::is_required_upload_in_play( $field, $product_id, $variation_id, $posted ) ) {
 				continue;
 			}
 
@@ -809,13 +886,14 @@ final class ProductHandler {
 	/**
 	 * Whether a field is a required, visible, active upload field.
 	 *
-	 * @param mixed $field        Saved field definition.
-	 * @param int   $product_id   Product being added.
-	 * @param int   $variation_id Selected variation, or 0.
+	 * @param mixed                $field        Saved field definition.
+	 * @param int                  $product_id   Product being added.
+	 * @param int                  $variation_id Selected variation, or 0.
+	 * @param array<string, mixed> $payload      PPOM payload with a verified hidden list.
 	 *
 	 * @return bool
 	 */
-	private static function is_required_upload_in_play( $field, int $product_id, int $variation_id ): bool {
+	private static function is_required_upload_in_play( $field, int $product_id, int $variation_id, array $payload ): bool {
 
 		if ( ! is_array( $field ) || empty( $field['data_name'] ) || ! isset( $field['required'] ) || 'on' !== $field['required'] ) {
 			return false;
@@ -823,7 +901,7 @@ final class ProductHandler {
 
 		return Handler::field_accepts_uploads( $field )
 			&& self::field_applies_to_selection( $field, $product_id, $variation_id )
-			&& ! Helpers::is_field_hidden_by_condition( sanitize_key( $field['data_name'] ) );
+			&& ! Helpers::is_field_hidden_in_payload( sanitize_key( $field['data_name'] ), $payload );
 	}
 
 	/**

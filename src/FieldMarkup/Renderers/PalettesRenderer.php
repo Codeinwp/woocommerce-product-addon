@@ -28,6 +28,8 @@ final class PalettesRenderer extends AbstractInputRenderer {
 		$onetime = $args['onetime'];
 		$taxable = $args['taxable'];
 
+		$max_selected = isset( $args['max_selected'] ) ? $args['max_selected'] : '';
+
 		$options = isset( $args['options'] ) ? $args['options'] : '';
 		if ( ! $options ) {
 			return '';
@@ -86,6 +88,7 @@ final class PalettesRenderer extends AbstractInputRenderer {
 				$html .= 'data-label="' . esc_attr( $color_label ) . '" ';
 				$html .= 'data-title="' . esc_attr( $title ) . '" ';
 				$html .= 'type="checkbox" ';
+				$html .= 'data-max-selection="' . esc_attr( $max_selected ) . '" ';
 				$html .= 'name="' . esc_attr( $name ) . '[]" ';
 				$html .= 'value="' . esc_attr( $raw_label ) . '" ';
 				$html .= 'data-onetime="' . esc_attr( $onetime ) . '" ';

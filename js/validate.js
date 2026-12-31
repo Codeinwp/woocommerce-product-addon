@@ -150,9 +150,81 @@ const PPOM_Validate = {
 	},
 
 	get_message( field_meta ) {
-		return field_meta.error_message !== ''
-			? field_meta.error_message
+		if ( ( field_meta.error_message ?? '' ) !== '' ) {
+			return field_meta.error_message;
+		}
+
+		const limit_validation =
+			PPOM_Validate.get_limit_validation( field_meta );
+		return limit_validation?.message
+			? `<b>${ field_meta.title }</b>: ${ limit_validation.message }`
 			: `<b>${ field_meta.title }</b> ${ ppom_input_vars.validate_msg }`;
+	},
+
+	get_limit_validation( field ) {
+		if ( [ 'imageselect', 'fonts', 'phone' ].includes( field.type ) ) {
+			return null;
+		}
+
+		const data_name = field.data_name;
+		const ppom_type =
+			field.type === 'quantities'
+				? field.type
+				: PPOM_Validate.get_input_dom_type( data_name );
+		let value;
+		let minimum = field.min_checked;
+		let maximum = field.max_checked;
+
+		switch ( ppom_type ) {
+			case 'palettes':
+			case 'checkbox':
+				maximum =
+					( field.type === 'palettes' && field.max_selected ) ||
+					maximum;
+				value = jQuery(
+					`input[name="ppom[fields][${ data_name }][]"]:checked`
+				).length;
+				break;
+			case 'image':
+				value = jQuery(
+					`.ppom-input[data-data_name="${ data_name }"]:checked`
+				).length;
+				break;
+			case 'quantities':
+				minimum = field.min_qty;
+				maximum = field.max_qty;
+				value = 0;
+				jQuery(
+					`input.ppom-quantity[data-data_name="${ data_name }"]`
+				).each( function () {
+					value += Number( jQuery( this ).val() );
+				} );
+				break;
+			default:
+				return null;
+		}
+
+		if ( minimum && value < Number( minimum ) ) {
+			return {
+				valid: false,
+				message: `${ ppom_input_vars.image_min_msg } ${ Number(
+					minimum
+				) }`,
+			};
+		}
+		if ( maximum && value > Number( maximum ) ) {
+			return {
+				valid: false,
+				message: `${ ppom_input_vars.image_max_msg } ${ Number(
+					maximum
+				) }`,
+			};
+		}
+
+		return {
+			valid: ppom_type === 'quantities' || value !== 0,
+			message: '',
+		};
 	},
 
 	field_has_valid_data( field ) {
@@ -167,6 +239,11 @@ const PPOM_Validate = {
 			ppom_type = field.type;
 		}
 
+		const limit_validation = PPOM_Validate.get_limit_validation( field );
+		if ( limit_validation ) {
+			return limit_validation.valid;
+		}
+
 		let element_value = '';
 		// console.log(field, ppom_type);
 
@@ -177,55 +254,6 @@ const PPOM_Validate = {
 					`.ppom-input[data-data_name="${ data_name }"]:checked`
 				).length;
 				return element_value !== 0;
-				break;
-			case 'palettes':
-			case 'checkbox':
-				element_value = jQuery(
-					'input[name="ppom[fields][' + data_name + '][]"]:checked'
-				).length;
-				if (
-					( field.min_checked &&
-						element_value < Number( field.min_checked ) ) ||
-					( field.max_checked &&
-						element_value > Number( field.max_checked ) )
-				) {
-					// console.log('no ok');
-					return false;
-				}
-				return element_value !== 0;
-
-				break;
-			case 'quantities':
-				var all_quantities = jQuery(
-					`input.ppom-quantity[data-data_name="${ data_name }"]`
-				);
-				var total_q = 0;
-				jQuery.each( all_quantities, function ( i, item ) {
-					total_q += Number( jQuery( item ).val() );
-				} );
-				if (
-					( field.min_qty && total_q < Number( field.min_qty ) ) ||
-					( field.max_qty && total_q > Number( field.max_qty ) )
-				) {
-					return false;
-				}
-				return true;
-
-			case 'image':
-				element_value = jQuery(
-					`.ppom-input[data-data_name="${ data_name }"]:checked`
-				).length;
-				if (
-					( field.min_checked &&
-						element_value < Number( field.min_checked ) ) ||
-					( field.max_checked &&
-						element_value > Number( field.max_checked ) )
-				) {
-					// console.log('no ok');
-					return false;
-				}
-				return element_value !== 0;
-
 				break;
 			case 'imageselect':
 				element_value = jQuery(

@@ -363,6 +363,53 @@ class Test_Validation_And_Pricing extends PPOM_Test_Case {
 	}
 
 	/**
+	 * Stored discount targets and the 10% discount on base 100, addons 20 and fees 10.
+	 *
+	 * @return array<string, array{0: array<string, string>, 1: float}>
+	 */
+	public function discount_type_provider(): array {
+		return array(
+			'missing' => array( array(), 13.0 ),
+			'empty'   => array( array( 'discount_type' => '' ), 13.0 ),
+			'both'    => array( array( 'discount_type' => 'both' ), 13.0 ),
+			'base'    => array( array( 'discount_type' => 'base' ), 10.0 ),
+		);
+	}
+
+	/**
+	 * A matrix without a stored discount target discounts base and addons, as its settings show.
+	 *
+	 * @dataProvider discount_type_provider
+	 *
+	 * @param array<string, string> $settings          Stored discount target.
+	 * @param float                 $expected_discount Expected discount.
+	 *
+	 * @return void
+	 */
+	public function testParsePriceMatrixDiscountsStoredOrShownTarget( array $settings, float $expected_discount ): void {
+		$parsed = ppom_parse_price_matrix(
+			$this->build_price_matrix_field(
+				'price_matrix',
+				array(
+					array(
+						'option' => '2-4',
+						'price'  => '10%',
+						'id'     => 'discount_range',
+					),
+				),
+				array( 'discount' => 'on' ) + $settings
+			),
+			$this->create_simple_product( array( 'regular_price' => '100' ) ),
+			3,
+			100,
+			20,
+			10
+		);
+
+		$this->assertSame( $expected_discount, (float) $parsed['matrix_discount'] );
+	}
+
+	/**
 	 * Ensure fixed matrix totals are normalized per quantity.
 	 *
 	 * @return void
@@ -633,5 +680,35 @@ class Test_Validation_And_Pricing extends PPOM_Test_Case {
 
 		$this->assertFalse( $passed );
 		$this->assertSame( 1, wc_notice_count( 'error' ) );
+	}
+
+	/**
+	 * Palettes save their maximum as `max_selected`, and an optional field is limited too.
+	 *
+	 * @return void
+	 */
+	public function test_check_validation_rejects_palettes_above_max_selected(): void {
+		$product = $this->create_simple_product();
+		$field   = array(
+			'type'             => 'palettes',
+			'title'            => 'Colors',
+			'data_name'        => 'colors',
+			'multiple_allowed' => 'on',
+			'max_selected'     => '1',
+			'options'          => array(
+				array( 'option' => '#ff0000' ),
+				array( 'option' => '#0000ff' ),
+			),
+		);
+		$this->insert_ppom_meta( array( $field ), $product->get_id() );
+
+		$two = array( 'colors' => array( '#ff0000', '#0000ff' ) );
+		$one = array( 'colors' => array( '#ff0000' ) );
+
+		$this->assertSame( 'You can select maximum 1 options for Colors field.', \PPOM\Support\Helpers::posted_field_max_min_value_validation( $two, $field ) );
+		$this->assertSame( '', \PPOM\Support\Helpers::posted_field_max_min_value_validation( $one, $field ) );
+
+		$this->assertFalse( ppom_check_validation( $product->get_id(), array( 'ppom' => array( 'fields' => $two ) ) ) );
+		$this->assertTrue( ppom_check_validation( $product->get_id(), array( 'ppom' => array( 'fields' => $one ) ) ) );
 	}
 }

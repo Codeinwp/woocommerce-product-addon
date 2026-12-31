@@ -51,6 +51,14 @@ function buildSelectField( { options = [], ...args } ) {
 	} );
 }
 
+function buildColorField( args ) {
+	return buildField( 'color', args );
+}
+
+function buildDividerField( args ) {
+	return buildField( 'divider', args );
+}
+
 function buildPriceMatrixField( { options = [], ...args } ) {
 	return buildField( 'pricematrix', {
 		...args,
@@ -190,8 +198,10 @@ function buildTextCounterField( {
 
 export {
 	buildCheckboxField,
+	buildColorField,
 	buildCropperField,
 	buildDateField,
+	buildDividerField,
 	buildImageField,
 	buildNumberField,
 	buildPalettesField,
